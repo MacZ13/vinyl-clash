@@ -1306,7 +1306,7 @@ $('#dzQ').addEventListener('input', () => {
     } catch (e) { $('#dzRes').innerHTML = '<p class="mute">Recherche impossible pour le moment.</p>'; }
   }, 250);
 });
-$('#dzForm').addEventListener('submit', e => e.preventDefault());
+$('#songForm').addEventListener('submit', e => e.preventDefault());
 async function savePicks() {
   LS.set('mypicks_' + R.me(), myPicks.map(t => t.preview));
   try { await R.setPicks(G.code, myPicks); } catch (e) { toast('Choix non enregistré : ' + e.message); }
