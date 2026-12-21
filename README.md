@@ -10,7 +10,7 @@ Battles musicales entre amis, en ligne. Chacun vote en secret, chrono, révélat
 - 🏆 **Tournoi de titres** : 4, 8 ou 16 morceaux en élimination directe.
 - 🎯 **Blind test** : un extrait, 5 propositions, le plus rapide marque le plus de points (par catégorie, playlist, album ou artiste).
 - 🎵 **Heardle** : devine le titre avec un extrait de plus en plus long (0,5 s → 15 s).
-- 💎 **Un seul tube** : une année, 6 tubes qui passent l'un après l'autre ; chacun n'en garde qu'un en secret, puis on voit les pourcentages. Points si tu es avec la majorité.
+- 💎 **Un seul tube** : une année, 6 sons ; les pourcentages sont la vraie part d'écoutes Deezer de chaque son (pas les votes des joueurs). Trouve le plus gros hit. Sans catégorie, les sons viennent du Billboard Year-End Hot 100 (`data/hits.json`).
 - 🕵️ **Qui a choisi ce son ?** : chacun propose un morceau, les autres devinent à qui il appartient.
 
 ## Comment ça marche

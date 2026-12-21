@@ -741,3 +741,11 @@ button.ghost:not(:disabled):hover{background:#ffffff16;border-color:#ffffff33}
 @keyframes countPop{0%{transform:scale(1.8);opacity:0}35%{transform:scale(.94);opacity:1}60%{transform:scale(1.04)}100%{transform:scale(1)}}
 .chrono.low{animation:none;color:#ff5470}
 .chrono.low.bump{animation:bump .35s cubic-bezier(.2,1.6,.4,1)}
+
+/* Un seul tube : vrais classements */
+.mh-src{grid-column:1/-1;margin:14px 0 0;font-size:13px;color:var(--mute)}
+.tbadge.fav{display:none;top:auto;bottom:8px;left:8px;right:auto;background:#ff4f8b;color:#fff}
+.tcard.fav .tbadge.fav{display:block}
+.trk{position:absolute;right:8px;bottom:8px;z-index:2;padding:4px 8px;border-radius:7px;background:#0d0b14d9;color:#fff;font:800 11px/1 var(--h)}
+.trk:empty{display:none}
+.tcard.top .trk{background:linear-gradient(135deg,#ffd54a,#ff9f1c);color:#241500}
