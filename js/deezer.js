@@ -1,6 +1,6 @@
 // Source musicale Deezer, SANS compte : catalogue public + playlists publiques (par lien).
 // Mêmes fonctions et mêmes formes de données que spotify.js, pour que le jeu marche pareil.
-import { jsonp } from './itunes.js';
+import { jsonp } from './itunes.js?v=24';
 
 const api = (path, params = {}) => jsonp('https://api.deezer.com' + path + '?' + new URLSearchParams({ ...params, output: 'jsonp' })).then(d => {
   if (d && d.error) throw new Error(d.error.message || 'Deezer');
@@ -47,6 +47,9 @@ export async function artistPool(id) {
   const d = await api('/artist/' + id + '/top', { limit: 50 });
   return (d.data || []).filter(t => t.readable !== false).map(t => track(t));
 }
+
+// Playlists publiques par mot-clé (ex. « rap français 2012 »)
+export const searchPlaylists = async q => ((await api('/search/playlist', { q, limit: 6 })).data || []).map(p => ({ id: String(p.id), name: p.title, n: p.nb_tracks || 0 }));
 
 export async function playlistTracks(id) {
   const out = [];

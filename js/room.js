@@ -96,3 +96,5 @@ export const skip = (code, round, s) => set(R(code, 'skips/' + round + '/' + uid
 export const clearSkips = code => remove(R(code, 'skips'));
 export const setPicks = (code, list) => set(R(code, 'picks/' + uid), list);
 export const clearPicks = code => remove(R(code, 'picks'));
+// Réglages modifiables en cours de partie par l'hôte (durée d'extrait, mode rapide…)
+export const setSettings = (code, s) => update(R(code, 'game/settings'), s);

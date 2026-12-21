@@ -23,11 +23,11 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://macz13.github.io/vinyl-clash/img/og-vinyl-clash.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=19">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&family=Poppins:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css?v=28">
 </head>
 <body>
-<div id="bg" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><i class="blob b4"></i><i class="blob b5"></i><i class="blob b6"></i><i class="bub" style="--x:6%;--s:18px;--d:0;--w:19s"></i><i class="bub" style="--x:14%;--s:10px;--d:6;--w:23s"></i><i class="bub" style="--x:23%;--s:26px;--d:3;--w:27s"></i><i class="bub" style="--x:31%;--s:12px;--d:11;--w:21s"></i><i class="bub" style="--x:42%;--s:20px;--d:2;--w:25s"></i><i class="bub" style="--x:51%;--s:8px;--d:9;--w:18s"></i><i class="bub" style="--x:60%;--s:30px;--d:5;--w:29s"></i><i class="bub" style="--x:68%;--s:14px;--d:13;--w:22s"></i><i class="bub" style="--x:77%;--s:22px;--d:1;--w:26s"></i><i class="bub" style="--x:85%;--s:10px;--d:8;--w:20s"></i><i class="bub" style="--x:92%;--s:18px;--d:4;--w:24s"></i><i class="bub" style="--x:97%;--s:12px;--d:12;--w:28s"></i></div>
+<div id="bg" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i><i class="glow g4"></i></div>
 <main>
 <header>
   <div class="logo"><span>VINYL</span> <span>CLASH</span></div>
@@ -49,6 +49,7 @@
     </div>
     <div class="vinyls" aria-hidden="true"><div class="vinyl l"></div><div class="vs">VS</div><div class="vinyl r"></div></div>
   </div>
+  <div class="wall hide" id="wall" aria-hidden="true"><div class="wrow"></div><div class="wrow rev"></div></div>
   <div class="entry">
     <div class="panel big join">
       <h3>🔑 Rejoindre une partie</h3>
@@ -140,17 +141,17 @@
   </div>
 
   <div id="hostPick" class="hide">
-    <div class="panel">
+    <div class="mhero hide" id="mHero"></div>
+    <div class="panel" id="pModes">
       <h3>1. Choisis un mode de jeu</h3>
       <div class="modes" id="modes">
         <button class="mode" data-mode="albums"><b>💿 Album vs Album</b><span>Deux albums d'un artiste, piste contre piste.</span></button>
-        <button class="mode" data-mode="artists"><b>🎤 Artiste vs Artiste</b><span>Une ou plusieurs stars par équipe, leurs plus gros titres.</span></button>
         <button class="mode" data-mode="tourney"><b>🏆 Tournoi de titres</b><span>4, 8 ou 16 morceaux, élimination directe jusqu'au champion.</span></button>
         <button class="mode" data-mode="blindtest"><b>🎧 Blind test</b><span>Un morceau, 5 propositions : trouve le bon, le plus vite possible.</span></button>
         <button class="mode" data-mode="heardle"><b>⏱️ Heardle</b><span>0,5 s de son pour trouver le titre. Pas trouvé ? 1 s, 2 s… mais ça rapporte moins.</span></button>
         <button class="mode" data-mode="whosong"><b>🤫 Qui a choisi ce son ?</b><span>Chacun ajoute ses sons en secret, puis on devine qui a mis quoi. Bluff autorisé.</span></button>
-        <button class="mode" data-mode="popular"><b>📈 Le plus écouté ?</b><span>Deux sons : devine lequel cartonne le plus. Bonne réponse = points.</span></button>
         <button class="mode" data-mode="year"><b>📅 Devine l'année</b><span>Un son, 4 années : trouve sa date de sortie. Plus tu es proche, plus ça rapporte.</span></button>
+        <button class="mode" data-mode="tube"><b>💎 Un seul tube</b><span>Une année, 6 tubes : chacun n'en garde qu'un en secret. Points si tu es avec la majorité.</span></button>
         <button class="mode" data-mode="tier"><b>🏅 Tier list</b><span>Chacun classe les sons de S à D, puis on découvre la tier list du groupe.</span></button>
       </div>
     </div>
@@ -204,6 +205,12 @@
       <div class="albums" id="albums"></div>
     </div>
 
+    <div class="panel hide" id="pYears">
+      <div class="row nowrap"><h3 class="grow">💿 Choisis tes années</h3><button type="button" class="ghost" id="yrAll">Au hasard</button></div>
+      <p class="mute small">Une manche par année cochée. Rien de coché : les années sont tirées au hasard.</p>
+      <div class="yrs" id="yrs"></div>
+    </div>
+
     <div class="panel hide" id="optPanel">
       <h3>Règles</h3>
       <div class="opts">
@@ -242,6 +249,17 @@
 
 <!-- Partie -->
 <section id="battle" class="hide">
+  <div class="tbar hide" id="tbar">
+    <button type="button" class="tbi hostOnly" id="tbQuit" aria-label="Quitter la partie" title="Quitter la partie">✕</button>
+    <span class="tpil" id="tbYear"></span>
+    <span class="tpil" id="tbMaj"></span>
+    <span class="tgap"></span>
+    <div class="tseg hostOnly" id="tbDur" role="group" aria-label="Durée de l'extrait"><span>Extrait</span><button type="button" data-d="5">5 s</button><button type="button" data-d="8">8 s</button><button type="button" data-d="10">10 s</button></div>
+    <button type="button" class="tpil tbtn hide" id="tbPrev"></button>
+    <button type="button" class="tpil tbtn tsw hostOnly" id="tbFast" aria-pressed="false"><i></i>Mode rapide</button>
+    <label class="tpil tvol"><span aria-hidden="true">🔊</span><input type="range" id="tbVol" min="0" max="1" step="0.05" aria-label="Volume"></label>
+    <button type="button" class="tbi" id="tbFull" aria-label="Plein écran" title="Plein écran">⛶</button>
+  </div>
   <div class="score">
     <div class="A"><div class="name" id="nameA"></div><div class="n" id="ptsA">0</div></div>
     <div class="round"><div id="roundLbl"></div><div class="bar"><i id="roundBar"></i></div><div class="step" id="stepLbl"></div></div>
@@ -283,6 +301,6 @@
 <div id="toast" class="hide" role="status"></div>
 <script src="js/i18n.js?v=19"></script>
 <script src="js/sfx.js?v=19"></script>
-<script type="module" src="js/app.js?v=20"></script>
+<script type="module" src="js/app.js?v=33"></script>
 </body>
 </html>
