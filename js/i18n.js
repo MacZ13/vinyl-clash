@@ -187,7 +187,7 @@
     'Deezer non joignable pour le moment.': 'Can’t reach Deezer right now.',
     'Ce lien court ne marche pas ici : tape plutôt ton pseudo Deezer.': 'That short link doesn’t work here: type your Deezer username instead.',
     "Ajoute ton compte Deezer sur l'accueil, ou colle le lien d'une playlist ci-dessus.": 'Add your Deezer account on the home page, or paste a playlist link above.',
-    '© 2026 Vinyl Clash · Créé par': '© 2026 Vinyl Clash · Made by',
+    '© 2026 Vinyl Clash · Tous droits réservés · Créé par': '© 2026 Vinyl Clash · All rights reserved · Made by',
     '🔑 Ta propre clé Spotify (gratuit, ~5 min)': '🔑 Your own Spotify key (free, ~5 min)',
     "Spotify limite chaque app à 5 comptes. Avec ta propre clé, c'est": 'Spotify limits each app to 5 accounts. With your own key, it’s', 'ton': 'your',
     ": tu te connectes avec ton compte Premium, sans attendre que quelqu'un t'ajoute.": ': you log in with your Premium account, without waiting for anyone to add you.',
