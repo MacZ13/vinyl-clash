@@ -1,8 +1,8 @@
 // Vinyl Clash — écrans, salon, modes de jeu, partie et résultats.
 import * as SP from './spotify.js?v=19';
-import * as DZ from './deezer.js?v=19';
-import * as R from './room.js?v=19';
-import { findPreview, CATEGORIES, categoryPool, jsonp } from './itunes.js';
+import * as DZ from './deezer.js?v=24';
+import * as R from './room.js?v=24';
+import { findPreview, CATEGORIES, categoryPool, jsonp } from './itunes.js?v=24';
 
 /* =========================================================
    Outils
@@ -50,7 +50,7 @@ const G = { code: null, room: null, isHost: false, joined: false };
 const H = { // données locales de l'hôte
   me: null, mode: null, tsrc: 'album', pmode: 'choose',
   artist: null, albums: [], A: null, B: null, teamA: [], teamB: [], tAlbum: null, tPlaylist: null, pop: [],
-  useSpotify: false, playlists: null, previews: {}, device: '', seq: 0, chronoT: null, revealing: false, bt: [], cats: new Set(['rapfr'])
+  useSpotify: false, playlists: null, previews: {}, device: '', seq: 0, chronoT: null, revealing: false, bt: [], cats: new Set(['rapfr']), years: new Set()
 };
 
 /* =========================================================
@@ -100,6 +100,7 @@ $('#codeForm').addEventListener('submit', e => {
   location.href = BASE + '?room=' + c;
 });
 async function renderHome() {
+  loadWall();
   $('#redir').textContent = SP.REDIRECT;
   $('#cfgPanel').classList.add('hide');
   vis('ownKeyOn', SP.ownKey());
@@ -122,6 +123,24 @@ async function renderHome() {
     const meta = await R.getOnce(last, 'meta');
     if (meta && meta.host === R.me()) { $('#resumeBtn').textContent = 'Reprendre le salon ' + last; $('#resumeBtn').classList.remove('hide'); }
   }
+}
+// Accueil : deux rangées de vinyles (pochette + disque qui dépasse) qui défilent en sens inverse
+let wallDone = false, WALL = [];
+async function loadWall() {
+  if (wallDone) return; wallDone = true;
+  try {
+    const q = p => jsonp('https://api.deezer.com/chart/0/' + p + '?' + new URLSearchParams({ limit: 50, output: 'jsonp' })).then(d => d.data || []).catch(() => []);
+    const [al, tr] = await Promise.all([q('albums'), q('tracks')]);
+    const covers = [...new Set([...al.map(a => a.cover_medium), ...tr.map(t => t.album?.cover_medium)].filter(u => /^https:\/\//.test(u || '')))];
+    if (covers.length < 12) return;
+    shuffle(covers); covers.length = Math.min(covers.length, 44);
+    WALL = covers;
+    if (H.mode) renderHero();
+    const half = Math.ceil(covers.length / 2);
+    const rec = u => `<div class="rec"><span class="disc"><img src="${esc(u)}" alt="" loading="lazy"></span><img class="sl" src="${esc(u)}" alt="" loading="lazy"></div>`;
+    $$('#wall .wrow').forEach((row, k) => { const list = covers.slice(k * half, (k + 1) * half); const html = list.map(rec).join(''); row.innerHTML = html + html; }); // doublé : boucle sans fin
+    $('#wall').classList.remove('hide');
+  } catch (e) { }
 }
 function openOwnKey() {
   $('#redir').textContent = SP.REDIRECT;
@@ -167,7 +186,7 @@ function enter(code) {
   if (document.body.classList.contains('host')) { if (H.useSpotify) SP.initPlayer(refreshDevices, toast); document.body.classList.toggle('nosp', !H.useSpotify); initSetup(); }
   renderReactBar();
   R.watch(code, data => { G.room = data; onRoom(); }, () => { if (screen !== 'error') fatal('Salon fermé', "Ce salon n'existe plus ou tu n'y as plus accès."); });
-  setInterval(tick, 150);
+  if (!G.tickI) G.tickI = setInterval(tick, 100);
 }
 const copyLink = () => navigator.clipboard?.writeText($('#inviteLink').value).then(() => toast('Lien copié ! Envoie-le à tes potes.'), () => { $('#inviteLink').select(); toast('Sélectionne et copie le lien.'); });
 $('#copyLink').onclick = copyLink;
@@ -184,13 +203,14 @@ const votesOf = i => (G.room?.votes || {})[i] || {};
 const st = () => G.room?.state || {};
 const game = () => G.room?.game;
 const isTourney = () => game()?.mode === 'tourney';
-const isBT = () => ['blindtest', 'heardle', 'whosong', 'year', 'tier'].includes(game()?.mode);
+const isBT = () => ['blindtest', 'heardle', 'whosong', 'year', 'tier', 'tube'].includes(game()?.mode);
+const isTube = () => game()?.mode === 'tube';
 const isYear = () => game()?.mode === 'year';
 const isTier = () => game()?.mode === 'tier';
 const isPop = () => game()?.kind === 'pop';
 // Modes qui piochent leurs sons dans une source (catégories, album, playlist…)
-const QUIZ = ['blindtest', 'heardle', 'popular', 'year', 'tier'];
-const LAST = 5; // secondes de « dernière chance » pour changer son vote
+const QUIZ = ['blindtest', 'heardle', 'popular', 'year', 'tier', 'tube'];
+const LAST = 3; // secondes de « dernière chance » pour changer son vote
 const TIERS = ['S', 'A', 'B', 'C', 'D'];
 const TLAB = ["Chef-d'œuvre", 'Excellent', 'Bien', 'Moyen', 'Bof'];
 // Sons à éviter : live, remix, skits, interludes, morceaux trop courts…
@@ -205,8 +225,9 @@ const HSTEPS = [0.5, 1, 2, 4, 8, 15], HPTS = [1000, 800, 600, 400, 200, 100];
 const HWIN = [10, 8, 6, 4, 2, 2];
 const HCOL = ['#1ed760', '#9be15d', '#ffd54a', '#ffa23a', '#ff6b3d', '#ff3b5c'];
 const MODE_NAME = { blindtest: 'le blind test', heardle: 'le Heardle', whosong: 'la partie' };
+const TUBE_N = 6, TUBE_DUR = 8, TUBE_DECIDE = 10; // sons par manche, secondes d'écoute par son, temps pour choisir
 const answersOf = i => (G.room?.answers || {})[i] || {};
-const TRK = (r, side) => side === 'A' ? r.a : r.b;
+const TRK = (r, side) => side === 'A' ? r.a : side === 'B' ? r.b : r.list?.[+String(side).slice(1)]; // 'T3' = 4e son d'une manche « Un seul tube »
 
 function onRoom() {
   const d = G.room;
@@ -310,13 +331,93 @@ function addTeam(k, a) {
 }
 function renderTeams() { pickA.team(H.teamA); pickB.team(H.teamB); renderSetup(); }
 const needAlbums = () => H.mode === 'albums' || (H.mode === 'tourney' && H.tsrc === 'album');
-$('#modes').addEventListener('click', e => { const b = e.target.closest('.mode'); if (!b) return; const m = b.dataset.mode; if (QUIZ.includes(m) && !QUIZ.includes(H.mode)) H.tsrc = m === 'tier' ? 'album' : 'cat'; if (m === 'year' && H.tsrc === 'album') H.tsrc = 'cat'; H.mode = m; renderSetup(); if (H.artist && needAlbums() && !H.albums.length) fetchAlbums(); else renderAlbums(); });
+$('#modes').addEventListener('click', e => { const b = e.target.closest('.mode'); if (!b) return; const m = b.dataset.mode; if (QUIZ.includes(m) && !QUIZ.includes(H.mode)) H.tsrc = m === 'tier' ? 'album' : 'cat'; if ((m === 'year' || m === 'tube') && H.tsrc === 'album') H.tsrc = 'cat'; H.mode = m; renderSetup(); if (H.artist && needAlbums() && !H.albums.length) fetchAlbums(); else renderAlbums(); });
 $('#tsrc').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; H.tsrc = b.dataset.v; renderSetup(); if (H.tsrc === 'playlist' || H.tsrc === 'mix') loadPlaylists(); if (H.artist && needAlbums() && !H.albums.length) fetchAlbums(); else renderAlbums(); });
 $('#pmode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; H.pmode = b.dataset.v; if (H.pmode === 'random') { H.A = H.B = null; } if (H.pmode === 'one') H.B = null; renderAlbums(); renderSetup(); });
 $('#fromPls').addEventListener('toggle', () => { if ($('#fromPls').open) loadPlaylists(); });
 
 const vis = (id, on) => $('#' + id).classList.toggle('hide', !on);
 const SRC = () => H.useSpotify ? SP : DZ; // source musicale : Spotify si connecté, sinon Deezer sans compte
+/* ---------- Page d'accueil d'un mode (une fois choisi) ---------- */
+const MODE_INFO = {
+  albums: ['💿', 'Album vs Album', "Deux albums d'un même artiste, piste contre piste. Le groupe tranche, morceau par morceau."],
+  tourney: ['🏆', 'Tournoi de titres', '4, 8 ou 16 sons en élimination directe. Un seul repart avec la couronne.'],
+  blindtest: ['🎧', 'Blind test', 'Un extrait, des propositions : le plus rapide rafle les points.'],
+  heardle: ['⏱️', 'Heardle', "Une demi-seconde de son pour trouver le titre. Plus t'attends, moins ça rapporte."],
+  whosong: ['🤫', 'Qui a choisi ce son ?', 'Chacun glisse ses sons en secret, les autres devinent qui a mis quoi. Bluff autorisé.'],
+  year: ['📅', "Devine l'année", 'Un son, quatre années. Plus tu tombes près, plus tu marques.'],
+  tier: ['🏅', 'Tier list', 'Chacun classe les sons de S à D, puis on découvre la tier list du groupe.'],
+  tube: ['💎', 'Un seul tube', "Une année, 6 tubes. Tu n'en gardes qu'un, puis tu découvres ce qu'ont gardé les autres."]
+};
+function heroStats(m) {
+  const rv = $('#rounds').value, n = rv === 'all' ? 0 : +rv, dur = +$('#dur').value, ppl = playersOn().length;
+  let k, lab, sec;
+  if (m === 'tube') { k = H.years.size || Math.min(8, n || 8); lab = H.years.size ? 'Années' : 'Années (hasard)'; sec = TUBE_N * TUBE_DUR + 25; }
+  else if (m === 'tourney') { const sz = +$('#tsize').value; k = sz; lab = 'Titres'; sec = 2 * dur + 15; return [[lab, k], ['Matchs', sz - 1], ['Joueurs', ppl], ['Durée', '~' + Math.max(1, Math.round((sz - 1) * sec / 60)) + ' min']]; }
+  else if (m === 'whosong') { k = +$('#wsN').value; return [['Sons / joueur', k], ['Joueurs', ppl], ['Durée', '~' + Math.max(1, Math.round(k * Math.max(1, ppl) * (dur + 15) / 60)) + ' min']]; }
+  else { k = n || 'Max'; lab = 'Manches'; sec = m === 'heardle' ? 30 : m === 'albums' ? 2 * dur + 15 : dur + 12; }
+  const mins = typeof k === 'number' ? '~' + Math.max(1, Math.round(k * sec / 60)) + ' min' : '—';
+  return [[lab, k], ['Joueurs', ppl], ['Durée', mins]];
+}
+function renderHero() {
+  const m = H.mode, info = MODE_INFO[m]; if (!info) return;
+  const idx = Object.keys(MODE_INFO).indexOf(m), big = u => u.replace(/\/\d+x\d+-/, '/500x500-');
+  const art = WALL.length ? [0, 1, 2].map(k => WALL[(idx * 3 + k) % WALL.length]) : [];
+  const ok = canLaunch();
+  let tube = '';
+  if (m === 'tube') {
+    const ys = [...H.years].sort((a, b) => a - b);
+    const slots = ys.length ? ys.map(y => `<button type="button" class="hbac on" data-y="${y}" title="Retirer ${y}"><b>${String(y).slice(2)}</b><span>${y}</span></button>`).join('')
+      : [...Array(6)].map(() => '<div class="hbac"><b>?</b><span>au hasard</span></div>').join('');
+    tube = `<div class="mh-sec"><span>Ton bac à vinyles</span><span class="mute">${ys.length ? ys.length + ' année' + (ys.length > 1 ? 's' : '') + ' en jeu' : 'années tirées au hasard'}</span></div><div class="hbacs">${slots}</div>
+      <div class="mh-sec"><span>Explorer</span></div><div class="mh-ex"><button type="button" data-x="pick">Choisir les années</button><button type="button" data-x="2000">Années 2000</button><button type="button" data-x="2010">Années 2010</button><button type="button" data-x="2020">Années 2020</button><button type="button" data-x="rand">Au hasard</button></div>`;
+  }
+  $('#mHero').dataset.mode = m;
+  $('#mHero').innerHTML = `<div class="mh-top"><div class="mh-l">
+      <button type="button" class="mh-back" id="mhBack">← Changer de mode</button>
+      <span class="mh-badge">${info[0]} ${esc(info[1])}</span>
+      <h2 class="mh-t">${esc(info[1])}</h2>
+      <p class="mh-s">${esc(info[2])}</p>
+      <div class="mh-cta"><button type="button" id="mhGo">${ok ? '▶ Lancer la partie' : 'Régler la partie ↓'}</button><span class="mute small">${ok ? 'Tout est prêt, vous pouvez y aller.' : 'Choisis la musique juste en dessous.'}</span></div>
+      <div class="mh-stats">${heroStats(m).map(([l, v]) => `<div><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>
+    </div>
+    <div class="mh-art" aria-hidden="true">${art.map((u, k) => `<div class="mh-rec r${k}"><span class="disc"><img src="${esc(big(u))}" alt=""></span><img class="sl" src="${esc(big(u))}" alt=""></div>`).join('')}<span class="mh-ico">${info[0]}</span></div></div>${tube}`;
+}
+$('#mHero').addEventListener('click', e => {
+  if (e.target.closest('#mhBack')) { H.mode = null; renderSetup(); $('#pModes').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' }); return; }
+  if (e.target.closest('#mhGo')) {
+    if (canLaunch()) { launch(); return; }
+    const nxt = $$('#hostPick > .panel').find(p => !p.classList.contains('hide') && p.id !== 'pModes');
+    if (nxt) nxt.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+    return;
+  }
+  const y = e.target.closest('.hbac.on'); if (y) { H.years.delete(+y.dataset.y); renderSetup(); return; }
+  const x = e.target.closest('.mh-ex button'); if (!x) return;
+  const v = x.dataset.x, now = new Date().getFullYear();
+  if (v === 'pick') { $('#pYears').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' }); return; }
+  if (v === 'rand') H.years.clear();
+  else { const d = +v, ys = [...Array(10)].map((_, k) => d + k).filter(z => z <= now), all = ys.every(z => H.years.has(z)); ys.forEach(z => all ? H.years.delete(z) : H.years.add(z)); }
+  renderSetup();
+});
+// Les réglages changent les chiffres de la page du mode
+['rounds', 'dur', 'tsize', 'wsN'].forEach(id => $('#' + id)?.addEventListener('change', () => { if (H.mode) renderHero(); }));
+
+// Un seul tube : grille des années, rangées par décennie
+function renderYears() {
+  const now = new Date().getFullYear(), decs = [];
+  for (let d = 1980; d <= now; d += 10) decs.push(d);
+  $('#yrs').innerHTML = decs.map(d => { const ys = []; for (let y = d; y < d + 10 && y <= now; y++) ys.push(y);
+    return `<div class="yrow"><button type="button" class="dec${ys.every(y => H.years.has(y)) ? ' on' : ''}" data-d="${d}">Années ${d}</button><div>${ys.map(y => `<button type="button" class="yr${H.years.has(y) ? ' on' : ''}" data-y="${y}">${y}</button>`).join('')}</div></div>`; }).join('');
+  $('#yrAll').classList.toggle('on', !H.years.size);
+}
+$('#yrs').addEventListener('click', e => {
+  const y = e.target.closest('.yr'), d = e.target.closest('.dec');
+  if (y) { const v = +y.dataset.y; H.years.has(v) ? H.years.delete(v) : H.years.add(v); }
+  else if (d) { const v = +d.dataset.d, ys = [...Array(10)].map((_, k) => v + k).filter(x => x <= new Date().getFullYear()), all = ys.every(x => H.years.has(x)); ys.forEach(x => all ? H.years.delete(x) : H.years.add(x)); }
+  else return;
+  renderSetup();
+});
+$('#yrAll').onclick = () => { H.years.clear(); renderSetup(); };
 function renderCats() {
   $('#cats').innerHTML = CATEGORIES.map(c => `<button class="cat ${H.cats.has(c.id) ? 'on' : ''}" data-id="${c.id}">${esc(c.label)}</button>`).join('');
 }
@@ -340,9 +441,10 @@ function renderSetup() {
   for (const b of $$('#pmode button')) b.classList.toggle('on', b.dataset.v === H.pmode);
   const m = H.mode, bt = m === 'blindtest' || m === 'heardle', quiz = QUIZ.includes(m), who = m === 'whosong', t = m === 'tourney' || quiz;
   if (!quiz && (H.tsrc === 'mix' || H.tsrc === 'cat')) H.tsrc = 'playlist';
-  if (m === 'year' && H.tsrc === 'album') H.tsrc = 'cat';
-  vis('pTSource', t); vis('tsizeWrap', m === 'tourney'); vis('mixTab', quiz); vis('catTab', quiz); vis('albumTab', m !== 'year');
-  vis('pCats', quiz && H.tsrc === 'cat');
+  if ((m === 'year' || m === 'tube') && H.tsrc === 'album') H.tsrc = 'cat';
+  vis('pTSource', t); vis('tsizeWrap', m === 'tourney'); vis('mixTab', quiz); vis('catTab', quiz); vis('albumTab', m !== 'year' && m !== 'tube');
+  vis('pCats', quiz && H.tsrc === 'cat'); vis('pYears', m === 'tube'); if (m === 'tube') renderYears();
+  vis('pModes', !m); vis('mHero', !!m); if (m) renderHero();
   if (quiz && H.tsrc === 'cat') renderCats();
   vis('pArtist', m === 'albums' || (t && (H.tsrc === 'album' || H.tsrc === 'artist')));
   $('#pArtistTitle').textContent = t ? '3. Choisis l\'artiste' : '2. Choisis l\'artiste';
@@ -351,11 +453,11 @@ function renderSetup() {
   vis('pAlbums', !!H.artist && (m === 'albums' || (t && H.tsrc === 'album')));
   $('#pAlbumsTitle').textContent = t ? '4. Choisis l\'album' : '3. Les albums';
   vis('pmode', m === 'albums'); vis('slots', m === 'albums');
-  vis('roundsWrap', m !== 'tourney' && !who); vis('revealWrap', !t && !who); vis('orderWrap', m === 'albums');
+  vis('roundsWrap', m !== 'tourney' && !who && !(m === 'tube' && H.years.size)); vis('revealWrap', !t && !who); vis('orderWrap', m === 'albums');
   vis('timerWrap', ['albums', 'artists', 'tourney', 'popular'].includes(m)); vis('blindWrap', ['albums', 'artists', 'tourney'].includes(m));
   for (const e of $$('.btOpt')) e.classList.toggle('hide', !bt);
   for (const e of $$('.wsOpt')) e.classList.toggle('hide', !who);
-  $('#dur').parentElement.classList.toggle('hide', m === 'heardle');
+  $('#dur').parentElement.classList.toggle('hide', m === 'heardle' || m === 'tube');
   $('#startAt').parentElement.classList.toggle('hide', m === 'heardle' || who);
   $('#durLbl').textContent = bt || m === 'year' ? 'Temps pour répondre' : m === 'tier' ? 'Temps pour classer' : who ? 'Écoute par son' : 'Écoute par morceau';
   vis('optPanel', !!m && canLaunch());
@@ -609,6 +711,7 @@ async function buildGame() {
   if (H.mode === 'year') return buildYear(pool, title, settings);
   if (H.mode === 'tier') return buildTier(pool, title, settings);
   if (H.mode === 'popular') return buildPopular(pool, title, settings);
+  if (H.mode === 'tube') return buildTube(pool, title, settings);
   let size = +$('#tsize').value;
   while (size > pool.length) size /= 2;
   if (size < 2) throw new Error('Pas assez de morceaux pour un tournoi.');
@@ -662,6 +765,95 @@ async function buildYear(pool, title, settings) {
     return { a: { uri: full.uri, preview: full.preview, ms: full.ms }, opts, kind: 'year' };
   });
   return { mode: 'year', title, rounds, settings: { ...settings, revealEach: true, chrono: 0, blind: true, speed: $('#btSpeed').value === '1' } };
+}
+
+/* ---------- Un seul tube : une année, plusieurs tubes, chacun n'en garde qu'un ---------- */
+// Garde de la variété : au plus 2 sons du même artiste par manche quand c'est possible
+function varied(list, n) {
+  const out = [], per = {};
+  for (const t of list) { const a = t.artists?.[0]?.name || ''; if (out.length < n && (per[a] || 0) < 2) { out.push(t); per[a] = (per[a] || 0) + 1; } }
+  for (const t of list) if (out.length < n && !out.includes(t)) out.push(t);
+  return out;
+}
+// Les sorties (albums et singles) d'un artiste, gardées en mémoire pendant la session
+async function releasesOf(name) {
+  H.rel ||= {};
+  if (!H.rel[name]) H.rel[name] = (async () => { const a = (await DZ.searchArtists(name))[0]; return a ? DZ.artistAlbums(a.id, true) : []; })().catch(() => []);
+  return H.rel[name];
+}
+// Les tubes d'une année : le titre le plus écouté de chaque sortie de cette année, chez les artistes de la catégorie
+async function hitsOfYear(y, names, have, need) {
+  const seen = new Set(have.map(t => normTxt(t.name))), out = [], albs = [], per = {};
+  await each(names, async n => { for (const al of await releasesOf(n)) if (+String(al.release_date).slice(0, 4) === y) albs.push({ n, al }); });
+  await each(shuffle(albs), async ({ n, al }) => {
+    if (out.length >= need || (per[n] || 0) >= 2) return;
+    per[n] = (per[n] || 0) + 1;
+    const { tracks } = await DZ.albumTracks(al.id).catch(() => ({ tracks: [] }));
+    const best = tracks.filter(t => t._preview && goodTrack(t) && !seen.has(normTxt(t.name))).sort((a, b) => (b._rank || 0) - (a._rank || 0))[0];
+    if (best && out.length < need) { seen.add(normTxt(best.name)); best._year = y; H.previews[best.id] = best._preview; out.push(best); }
+  });
+  return out;
+}
+// En dernier recours : des playlists Deezer publiques (« rap français 2012 »…)
+async function moreForYear(y, term, have, need) {
+  const seen = new Set(have.map(t => normTxt(t.name))), out = [];
+  let pls = [];
+  try { pls = (await DZ.searchPlaylists(`${term} ${y}`)).filter(p => p.name.includes(String(y)) && p.n >= 10).slice(0, 4); } catch (e) { return out; }
+  for (const p of pls) {
+    if (out.length >= need) break;
+    let list = [];
+    try { list = (await DZ.playlistTracks(p.id)).slice(0, 60); } catch (e) { continue; }
+    const todo = shuffle(list.filter(t => t._preview && goodTrack(t) && !BADREL.test(t.album?.name || '') && !seen.has(normTxt(t.name))));
+    await each(todo, async t => { if (out.length >= need) return; if (await yearOf(t) === y && !seen.has(normTxt(t.name))) { seen.add(normTxt(t.name)); H.previews[t.id] = t._preview; out.push(t); } });
+  }
+  return out;
+}
+async function buildTube(pool, title, settings) {
+  const years = [...H.years].sort((a, b) => a - b);
+  const want = years.length ? Math.min(15, years.length) : $('#rounds').value === 'all' ? 8 : Math.min(8, +$('#rounds').value);
+  const cats = CATEGORIES.filter(c => H.tsrc === 'cat' && H.cats.has(c.id));
+  const names = H.tsrc === 'artist' && H.artist ? [H.artist.name] : [...new Set(cats.flatMap(c => c.artists || []))];
+  const skipDate = years.length && names.length; // les tubes de chaque année viendront des sorties des artistes
+  const cand = skipDate ? [] : shuffle(pool.filter(t => !BADREL.test(t.album?.name || ''))).slice(0, 120), got = [];
+  let done = 0;
+  await each(cand, async t => { if (await yearOf(t)) got.push(t); done++; $('#launchMsg').textContent = `Je range les sons par année… ${done}/${cand.length}`; });
+  const ok = (await withPreviews(got, got.length)).filter(t => H.previews[t.id]);
+  const byY = {}; for (const t of ok) (byY[t._year] ||= []).push(t);
+  let groups = [];
+  if (years.length) {
+    // Les années choisies par l'hôte ; s'il manque des sons, on va en chercher dans des playlists de cette année
+    const term = H.tsrc === 'cat' ? cats.map(c => c.label.replace(/^\S+\s/, '')).join(' ') : H.tsrc === 'artist' ? H.artist?.name || '' : 'hits';
+    for (const y of years.slice(0, want)) {
+      let list = shuffle(byY[y] || []);
+      $('#launchMsg').textContent = `Je cherche les tubes de ${y}…`;
+      if (list.length < TUBE_N && names.length) list = list.concat(await hitsOfYear(y, names, list, TUBE_N - list.length));
+      if (list.length < TUBE_N) list = list.concat(await moreForYear(y, term, list, TUBE_N - list.length));
+      if (list.length >= 4) groups.push({ from: y, to: y, list: varied(list, TUBE_N) });
+    }
+    if (!groups.length) throw new Error('Aucun son trouvé pour ces années : essaie d\'autres années ou une autre catégorie.');
+    const miss = years.slice(0, want).filter(y => !groups.some(g => g.to === y));
+    if (miss.length) toast(`Pas assez de sons pour ${miss.join(', ')} : ${miss.length > 1 ? 'ces années sont passées' : 'cette année est passée'}.`);
+  } else {
+    if (ok.length < TUBE_N * 2) throw new Error('Pas assez de sons datés : ajoute des catégories ou prends une plus grosse playlist.');
+    // Une manche par année ; les années trop maigres sont regroupées avec leurs voisines (3 ans max)
+    let cur = [], to = null;
+    for (const y of Object.keys(byY).map(Number).sort((a, b) => b - a)) {
+      if (cur.length && to - y > 2) cur = []; // jamais plus de 3 ans dans une même manche
+      if (!cur.length) to = y;
+      cur.push(...shuffle(byY[y]));
+      if (cur.length >= TUBE_N) { groups.push({ from: y, to, list: varied(cur, TUBE_N) }); cur = []; }
+    }
+    if (!groups.length) throw new Error('Pas assez de sons datés pour une manche.');
+    groups = shuffle(groups).slice(0, want);
+  }
+  const chosen = groups.sort((a, b) => a.to - b.to); // de la plus ancienne à la plus récente
+  if (H.device) await mapToSpotify(chosen.flatMap(g => g.list));
+  H.bt = [];
+  const rounds = chosen.map(g => {
+    const list = shuffle([...g.list]).map(t => { const p = pack(t, H.previews[t.id]); p.sub = (p.sub ? p.sub + ' · ' : '') + t._year; return p; });
+    return { kind: 'tube', label: g.from === g.to ? String(g.to) : `${g.from} – ${g.to}`, opts: list.map(x => x.name), list };
+  });
+  return { mode: 'tube', title, rounds, settings: { ...settings, dur: TUBE_DUR, fast: false, revealEach: true, chrono: 0, blind: false } };
 }
 
 /* ---------- Tier list ---------- */
@@ -804,14 +996,15 @@ async function startRound(i) {
   const my = ++H.seq; clearTimeout(H.chronoT); clearTimeout(H.autoT); clearTimeout(H.lastT); H.revealing = false; stopAudio();
   await R.setPlay(G.code, null);
   H.liveSig = ''; H.hurry = null;
-  await R.setState(G.code, { phase: 'play', round: i, rk: String(i), step: 'intro', chronoEnd: R.now() + 3200, nextAt: null, hurry: false, stage: 0, found: null, miss: null, last: null });
-  await sleep(3200);
-  if (my === H.seq) (isHeardle() ? runHeardle(i, my) : isBT() ? runBlind(i, my) : runListen(i, my));
+  await R.setState(G.code, { phase: 'play', round: i, rk: String(i), step: 'intro', chronoEnd: R.now() + INTRO, nextAt: null, hurry: false, stage: 0, found: null, miss: null, last: null });
+  await sleep(INTRO);
+  if (my === H.seq) (isTube() ? runTube(i, my) : isHeardle() ? runHeardle(i, my) : isBT() ? runBlind(i, my) : runListen(i, my));
 }
 // Heardle : extraits de plus en plus longs, tant que tout le monde n'a pas répondu
 const doneOf = i => { const a = answersOf(i); return playersOn().every(p => a[p.id]); };
 const skippedAll = (i, s) => { const a = answersOf(i), k = skipsOf(i); return playersOn().filter(p => !a[p.id]).every(p => (k[p.id] ?? -1) >= s); };
-const HURRY = 15, AUTO_NEXT = 10;
+const HURRY = 10, AUTO_NEXT = 6;
+const INTRO_STEP = 650, INTRO = 3 * INTRO_STEP; // 3, 2, 1 : 0,65 s par chiffre
 // Bouton « Passer » : quand tous les joueurs sauf un veulent passer, on passe (le dernier ne marque pas)
 const skipCount = i => Object.keys(skipsOf(i)).filter(id => playersOn().some(p => p.id === id)).length;
 const skipNeed = () => Math.max(1, playersOn().length - 1);
@@ -860,6 +1053,25 @@ async function runBlind(i, my) {
   else { if (H.device) SP.pause(H.device); playPreview(t.preview, 0, dur); }
   H.chronoT = setTimeout(() => { if (my === H.seq) timeUp(); }, dur * 1000);
 }
+// Un seul tube : les sons passent l'un après l'autre, puis il reste TUBE_DECIDE s pour choisir
+async function runTube(i, my) {
+  const L = game().rounds[i].list;
+  await R.setState(G.code, { step: 'listen', stage: 0, startAt: R.now(), chronoEnd: null });
+  for (let k = 0; k < L.length; k++) {
+    if (my !== H.seq || !game()) return; // partie arrêtée ou salon fermé
+    const t = L[k], dur = S().dur; // l'hôte peut changer la durée en cours de partie
+    if (k) await R.setState(G.code, { stage: k });
+    await R.setPlay(G.code, { round: i, side: 'T' + k, at: R.TS, dur });
+    if (H.device && t.uri) SP.play(H.device, t.uri, startPos(t)).catch(e => toast('Lecture Spotify impossible : ' + e.message));
+    else { if (H.device) SP.pause(H.device); playPreview(t.preview, 0, dur); }
+    if (!await waitFor(dur * 1000 + 300, my)) return;
+  }
+  hostStopAudio(); await R.setPlay(G.code, null);
+  if (my !== H.seq || !game()) return;
+  const dec = S().fast ? 5 : TUBE_DECIDE;
+  await R.setState(G.code, { stage: L.length, chronoEnd: R.now() + dec * 1000 });
+  H.chronoT = setTimeout(() => { if (my === H.seq) timeUp(); }, dec * 1000);
+}
 function stopAll() { H.seq++; clearTimeout(H.chronoT); hostStopAudio(); R.setPlay(G.code, null); }
 const mustReveal = () => S().revealEach || isTourney() || isBT();
 async function reveal() {
@@ -870,7 +1082,12 @@ async function reveal() {
     await R.setWinner(G.code, i, a > b ? 'a' : b > a ? 'b' : pick(['a', 'b']));
   }
   if (isPop()) { const w = (H.pop.length ? H.pop : LS.get('pop_' + game().id) || [])[i]; if (w) await R.setWinner(G.code, i, w); }
-  if (isBT()) {
+  if (isTube()) { // le choix du groupe : le ou les sons les plus gardés
+    const a = Object.values(answersOf(i)), cnt = game().rounds[i].list.map((_, k) => a.filter(x => x.c === k).length), mx = Math.max(0, ...cnt);
+    const top = mx ? cnt.map((c, k) => c === mx ? k : -1).filter(k => k >= 0) : [];
+    H.tubeAns = top.length ? top[0] : -1;
+    await R.setRoundInfo(G.code, i, { ans: H.tubeAns, top, st: R.now() });
+  } else if (isBT()) {
     const keys = H.bt.length ? H.bt : (LS.get('bt_' + game().id) || []);
     const k = keys[i] || { ans: -1, a: game().rounds[i].a };
     await R.setRoundInfo(G.code, i, { ans: k.ans, a: k.a, st: st().startAt || R.now(), ...(k.owner ? { owner: k.owner } : {}) });
@@ -883,9 +1100,14 @@ async function reveal() {
     if (!last) { const my = H.seq; H.autoT = setTimeout(() => { if (my === H.seq && st().step === 'shown' && st().round === i) next(); }, AUTO_NEXT * 1000); }
     return;
   }
-  const lastR = i >= game().rounds.length - 1, auto = isBT() && !lastR;
-  await R.setState(G.code, { step: 'shown', chronoEnd: null, last: null, nextAt: auto ? R.now() + AUTO_NEXT * 1000 : null });
-  if (auto) { const my = H.seq; H.autoT = setTimeout(() => { if (my === H.seq && st().step === 'shown' && st().round === i) next(); }, AUTO_NEXT * 1000); }
+  const lastR = i >= game().rounds.length - 1, auto = isBT() && !lastR, AN = isTube() && S().fast ? 4 : AUTO_NEXT;
+  await R.setState(G.code, { step: 'shown', chronoEnd: null, last: null, nextAt: auto ? R.now() + AN * 1000 : null });
+  if (isTube() && H.tubeAns >= 0) { // on réécoute le tube du groupe
+    const k = H.tubeAns, t = game().rounds[i].list[k];
+    await R.setPlay(G.code, { round: i, side: 'T' + k, at: R.TS, dur: AN });
+    if (H.device && t.uri) SP.play(H.device, t.uri, startPos(t)).catch(() => {}); else playPreview(t.preview, 0, AN);
+  }
+  if (auto) { const my = H.seq; H.autoT = setTimeout(() => { if (my === H.seq && st().step === 'shown' && st().round === i) next(); }, AN * 1000); }
 }
 async function timeUp() {
   if (isHeardle()) return;
@@ -901,6 +1123,7 @@ const allAnswered = () => {
 function hostCheck() {
   if (isHeardle()) { heardleCheck(); return; }
   if (isBT()) {
+    if (isTube() && !S().fast && st().step === 'listen' && (st().stage || 0) < (game().rounds[st().round]?.list?.length || 0)) return; // on attend la fin de l'écoute (sauf en mode rapide)
     if (st().step === 'listen' && H.skipped !== st().round && skipCount(st().round) >= skipNeed()) { H.skipped = st().round; clearTimeout(H.lastT); reveal(); return; }
     // Tout le monde a répondu : encore 5 s pour changer sa réponse, puis révélation
     if (st().step === 'listen' && allAnswered() && !H.revealing) {
@@ -943,6 +1166,7 @@ $('#nextBtn').onclick = () => { if (G.isHost) next(); };
 $('#replayBtn').onclick = () => {
   if (!G.isHost) return;
   if (isHeardle()) { const s = st(); playClip(game().rounds[s.round].a.preview, HSTEPS[s.stage || 0]); return; }
+  if (isTube()) { const r = game().rounds[st().round], t = r.list[st().step === 'shown' && r.ans >= 0 ? r.ans : Math.min(st().stage || 0, r.list.length - 1)]; if (H.device && t.uri) SP.play(H.device, t.uri, startPos(t)).catch(() => {}); else playPreview(t.preview, 0, S().dur); return; }
   if (isBT()) { const t = game().rounds[st().round].a; if (H.device && t.uri) SP.play(H.device, t.uri, startPos(t)).catch(() => {}); else playPreview(t.preview, 0, S().dur); return; }
   if (st().step !== 'shown') runListen(st().round);
 };
@@ -1032,9 +1256,12 @@ function renderBattle() {
   const g = game(), s = st(), i = s.round ?? 0, r = g.rounds[i];
   if (!r) return;
   const bt = isBT();
-  vis('duel', !bt); vis('bt', bt); vis('reacts', true);
+  vis('duel', !bt); vis('bt', bt); vis('reacts', true); vis('tbar', true); $('#battle .score').classList.toggle('hide', isTube());
+  // Barre du haut : quitter, volume, plein écran partout ; extrait, retour et mode rapide seulement dans Un seul tube
+  for (const id of ['tbMaj', 'tbDur', 'tbFast']) vis(id, isTube());
+  if (!isTube()) { vis('tbPrev', false); $('#tbYear').textContent = isTourney() ? `${stageInfo(i).name} · match ${stageInfo(i).idx}/${stageInfo(i).n}` : `Manche ${i + 1} / ${g.rounds.length}`; }
   $('#keysHint').innerHTML = bt ? 'Réponds avec les boutons ou les touches 1 à 5. <span class="hostOnly">Entrée = suivant.</span>' : 'Vote avec les boutons ou les touches A / Z (← / →). <span class="hostOnly">Entrée = suivant.</span>';
-  if (bt) return renderBT(g, s, i, r);
+  if (bt) return isTube() ? renderTube(g, s, i, r) : renderBT(g, s, i, r);
   const tour = isTourney(), pop = isPop();
   const key = g.id + ':' + i;
   if (key !== duelKey) { duelKey = key; $('#duel').innerHTML = sideHTML('A', r.a) + sideHTML('B', r.b); }
@@ -1112,12 +1339,14 @@ function tick() {
   if (intro && game()) {
     const g = game(), i = s.round;
     $('#introK').textContent = isTourney() ? stageInfo(i).name : `Manche ${i + 1} / ${g.rounds.length}`;
-    const n = Math.max(1, Math.ceil((s.chronoEnd - now) / 1000));
-    $('#introN').textContent = n;
-    $('#introS').textContent = isTourney() ? `Match ${stageInfo(i).idx} sur ${stageInfo(i).n}` : isPop() ? 'Lequel cartonne le plus ?' : isYear() ? 'Sorti en quelle année ?' : isTier() ? 'Prépare ton classement…' : isHeardle() ? '0,5 seconde pour trouver… concentre-toi !' : isWho() ? 'Qui a bien pu choisir ce son ?' : isBT() ? 'Tiens-toi prêt à répondre…' : 'Écoute bien les deux…';
+    const n = Math.max(1, Math.min(3, Math.ceil((s.chronoEnd - now) / INTRO_STEP)));
+    if ($('#introN').textContent !== String(n)) { const e = $('#introN'); e.textContent = n; e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
+    $('#introS').textContent = isTourney() ? `Match ${stageInfo(i).idx} sur ${stageInfo(i).n}` : isPop() ? 'Lequel cartonne le plus ?' : isYear() ? 'Sorti en quelle année ?' : isTier() ? 'Prépare ton classement…' : isTube() ? `${game().rounds[i].label} : tu n'en gardes qu'un !` : isHeardle() ? '0,5 seconde pour trouver… concentre-toi !' : isWho() ? 'Qui a bien pu choisir ce son ?' : isBT() ? 'Tiens-toi prêt à répondre…' : 'Écoute bien les deux…';
     beepAt('i' + s.round + ':' + n, n, true);
   }
+  if (c.textContent !== lastCT) { lastCT = c.textContent; if (c.classList.contains('low')) { c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); } }
 }
+let lastCT = '';
 function myVote(side) {
   const s = st();
   if (s.phase !== 'play' || !(s.step === 'listen' || s.step === 'vote')) return;
@@ -1153,6 +1382,7 @@ document.addEventListener('keydown', e => {
 function btPoints(i, ans, id) {
   const r = game().rounds[i];
   if (!ans || r.ans == null || r.ans < 0) return 0;
+  if (isTube()) return (r.top || []).includes(ans.c) ? 100 : 0; // avec la majorité
   if (isYear() && ans.c !== r.ans) { const d = Math.abs(+r.opts[ans.c] - +r.opts[r.ans]); return d <= 3 ? 50 : d <= 5 ? 25 : 0; } // presque !
   if (ans.c !== r.ans) return 0;
   if (isHeardle()) {
@@ -1169,7 +1399,7 @@ function btBoard() {
   for (const p of playersAll()) tot[p.id] = { p, pts: 0, good: 0, last: 0, firsts: 0 };
   g.rounds.forEach((r, i) => {
     if (r.ans == null) return;
-    for (const [id, a] of Object.entries(answersOf(i))) { if (!tot[id]) continue; const pts = btPoints(i, a, id); tot[id].pts += pts; if (a.c === r.ans) tot[id].good++; if (i === st().round) tot[id].last = pts; }
+    for (const [id, a] of Object.entries(answersOf(i))) { if (!tot[id]) continue; const pts = btPoints(i, a, id); tot[id].pts += pts; if (isTube() ? (r.top || []).includes(a.c) : a.c === r.ans) tot[id].good++; if (i === st().round) tot[id].last = pts; }
     if (isHeardle()) { const f = Object.entries(answersOf(i)).filter(([, a]) => a.c === r.ans).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))[0]; if (f && tot[f[0]]) tot[f[0]].firsts++; }
     if (isWho() && r.owner && tot[r.owner]) { // bluff : 50 pts par joueur trompé
       const fooled = Object.entries(answersOf(i)).filter(([id, a]) => id !== r.owner && a.c !== r.ans).length;
@@ -1257,16 +1487,129 @@ function renderBT(g, s, i, r) {
   $('#nextBtn').textContent = s.step !== 'shown' ? 'Révéler 👀' : i === g.rounds.length - 1 ? (tier ? 'Voir la tier list 🏅' : 'Résultat 🏆') : (isWho() ? 'Son suivant →' : 'Morceau suivant →');
   $('#nextBtn').dataset.base = $('#nextBtn').textContent;
 }
+/* ---------- Un seul tube : rendu ---------- */
+const pctTxt = x => (Math.round(x * 10) / 10).toLocaleString('fr-FR') + ' %';
+function renderTube(g, s, i, r) {
+  const L = r.list, n = L.length, shown = s.step === 'shown' && r.ans != null;
+  const stg = s.step === 'intro' ? -1 : shown ? n : Math.min(s.stage || 0, n);
+  const ans = answersOf(i), mine = ans[R.me()], open = s.step === 'listen', done = stg >= n;
+  const p = G.room.play, playing = p && p.round === i && /^T\d+$/.test(p.side || '') && R.now() < p.at + p.dur * 1000 ? +p.side.slice(1) : -1;
+  $('#nameA').textContent = 'Un seul tube · ' + g.title; $('#nameB').textContent = 'Ton score';
+  const board = btBoard(), me = board.find(x => x.p.id === R.me());
+  $('#ptsA').textContent = ''; bump('#ptsB', me ? me.pts : 0);
+  $('#roundLbl').textContent = `Manche ${i + 1} / ${g.rounds.length}`;
+  $('#roundBar').style.width = (i / g.rounds.length * 100) + '%';
+  $('#stepLbl').textContent = s.step === 'intro' ? '⏳ Prêts ?' : shown ? '👀 Le choix du groupe' : !done ? `🎧 Son ${stg + 1} / ${n} : garde ton préféré` : s.last ? '✅ Tout le monde a choisi !' : '🤔 Alors, tu gardes lequel ?';
+  const key = 'tube:' + g.id + ':' + i;
+  if ($('#bt').dataset.key !== key) {
+    $('#bt').dataset.key = key;
+    if (innerWidth <= 700) $('#tbar').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+    $('#bt').innerHTML = `<div class="tube"><div class="tbg"><img alt=""></div>
+      <div class="thead"><span class="tk">${r.label.includes('–') ? 'Période' : 'Année'}</span><h2 class="tyear">${esc(r.label)}</h2><div class="tdots" id="tDots">${L.map(() => '<i></i>').join('')}</div></div>
+      <div class="tbac" id="tBac" aria-label="Ton bac à vinyles"></div>
+      <div class="tgrid">${L.map((t, k) => `<div class="tcard" data-k="${k}"><button type="button" class="tcov" data-k="${k}" aria-label="Réécouter"><img alt="" loading="lazy"><span class="tnum">${String(k + 1).padStart(2, '0')}</span><span class="tpct"></span><span class="tbadge me">Ton choix</span><span class="tbadge top">N°1</span><span class="eq"><i></i><i></i><i></i></span></button><b class="tn"></b><span class="ta"></span><div class="tvote"><i></i><span></span></div><button type="button" class="tkeep" data-k="${k}"></button><div class="who"></div></div>`).join('')}</div>
+      <div class="tsum hide" id="tSum"></div><div class="board" id="btBoard"></div></div>`;
+  }
+  const tot = Object.keys(ans).length, cnt = L.map((_, k) => Object.values(ans).filter(a => a.c === k).length), top = r.top || [];
+  $$('#tDots i').forEach((d, k) => { d.className = k < stg ? 'past' : k === stg ? 'now' : ''; });
+  $$('#bt .tcard').forEach(c => {
+    const k = +c.dataset.k, t = L[k], heard = k <= stg, im = c.querySelector('.tcov img');
+    c.classList.toggle('empty', !heard); c.classList.toggle('now', k === playing);
+    c.classList.toggle('mine', mine?.c === k); c.classList.toggle('top', shown && top.includes(k)); c.classList.toggle('res', shown);
+    if (heard && t.img && im.getAttribute('src') !== t.img) im.src = t.img;
+    c.querySelector('.tn').textContent = heard ? t.name : '';
+    c.querySelector('.ta').textContent = heard ? t.artist : '';
+    const kb = c.querySelector('.tkeep');
+    kb.disabled = !open || !heard; kb.textContent = mine?.c === k ? '✅ Gardé' : '💿 Je garde';
+    const pc = tot ? cnt[k] / tot * 100 : 0;
+    c.querySelector('.tpct').textContent = shown ? pctTxt(pc) : '';
+    c.querySelector('.tvote i').style.setProperty('--p', (shown ? pc : 0) + '%');
+    c.querySelector('.tvote span').textContent = shown ? `${cnt[k]} vote${cnt[k] > 1 ? 's' : ''}` : '';
+    c.querySelector('.who').innerHTML = shown ? playersAll().filter(q => ans[q.id]?.c === k).map(q => `<span>${esc(q.name)}</span>`).join('') : '';
+  });
+  // Fond flou aux couleurs du son en cours (ou du tube du groupe)
+  const bgT = L[playing >= 0 ? playing : shown && r.ans >= 0 ? r.ans : Math.max(0, Math.min(stg, n - 1))], bim = $('#bt .tbg img');
+  if (bgT?.img && stg >= 0 && bim.getAttribute('src') !== bgT.img) bim.src = bgT.img;
+  const sum = $('#tSum'); sum.classList.toggle('hide', !shown);
+  if (shown) {
+    if (!mine) sum.innerHTML = `<span class="tpill">● Pas de choix</span><span>Tu n'as rien gardé cette fois.</span>`;
+    else {
+      const with_ = top.includes(mine.c), pc = pctTxt(tot ? cnt[mine.c] / tot * 100 : 0), best = L[r.ans];
+      sum.innerHTML = with_ ? `<span class="tpill ok">● Avec la majorité</span><span>Tu gardes <b>${esc(L[mine.c].name)}</b>, comme <b class="hl">${pc}</b> du groupe</span>`
+        : `<span class="tpill ko">● À contre-courant</span><span>Tu gardes <b>${esc(L[mine.c].name)}</b> (${pc}), le groupe a préféré <b>${esc(best?.name || '?')}</b></span>`;
+    }
+  }
+  $('#btBoard').innerHTML = board.map((x, n) => `<div><b>${n + 1}</b><span>${esc(x.p.name)}${x.p.id === R.me() ? ' (toi)' : ''}</span>${shown && x.last ? `<span class="gain">+${x.last}</span>` : ''}<span class="pts">${x.pts} pts</span></div>`).join('');
+  $('#status').innerHTML = shown ? '' : playersOn().map(q => `<span class="${ans[q.id] ? 'done' : ''}">${esc(q.name)} ${ans[q.id] ? '✓ a choisi' : '…'}</span>`).join('');
+  $('#nextBtn').textContent = s.step !== 'shown' ? 'Révéler 👀' : i === g.rounds.length - 1 ? 'Résultat 🏆' : 'Manche suivante →';
+  $('#nextBtn').dataset.base = $('#nextBtn').textContent;
+  // Bac à vinyles : une pochette par manche (le tube du groupe une fois révélé)
+  const short = l => l.replace(/\b\d{2}(\d{2})\b/g, "'$1").replace(/\s/g, '');
+  $('#tBac').innerHTML = g.rounds.map((x, j) => { const w = x.ans >= 0 ? x.list[x.ans] : null;
+    return `<button type="button" class="bac${j === i ? ' cur' : ''}${w ? ' done' : ''}" data-j="${j}" title="${esc(x.label)}">${w && w.img ? `<img src="${esc(w.img)}" alt="">` : ''}<span>${esc(short(x.label))}</span></button>`; }).join('');
+  // Barre du haut
+  const played = g.rounds.filter(x => x.ans != null).length;
+  $('#tbYear').textContent = `${r.label.includes('–') ? 'Période' : 'Année'} ${i + 1}/${g.rounds.length}`;
+  $('#tbMaj').innerHTML = `Avec la majorité : <b>${me ? me.good : 0}/${played}</b> · ${me ? me.pts : 0} pts`;
+  $$('#tbDur button').forEach(b => b.classList.toggle('on', +b.dataset.d === S().dur));
+  $('#tbFast').classList.toggle('on', !!S().fast); $('#tbFast').setAttribute('aria-pressed', String(!!S().fast));
+  vis('tbPrev', i > 0); if (i > 0) $('#tbPrev').textContent = '← ' + g.rounds[i - 1].label;
+}
+// Résumé d'une manche déjà jouée (bouton « ← 2014 » et bac à vinyles)
+function tubeRecap(j) {
+  const r = game()?.rounds[j]; if (!r) return;
+  if (r.ans == null) { toast(`${r.label} : pas encore révélée.`); return; }
+  const a = answersOf(j), tot = Object.keys(a).length, mine = a[R.me()], pc = k => pctTxt(tot ? Object.values(a).filter(x => x.c === k).length / tot * 100 : 0);
+  const best = r.ans >= 0 ? `le groupe a gardé « ${r.list[r.ans].name} » (${pc(r.ans)})` : "personne n'a choisi";
+  toast(`${r.label} : ${best}${mine ? ` · toi : « ${r.list[mine.c].name} »` : ''}.`);
+}
+$('#tbPrev').onclick = () => tubeRecap(st().round - 1);
+$('#bt').addEventListener('click', e => { const b = e.target.closest('.bac'); if (b) tubeRecap(+b.dataset.j); });
+$('#tbDur').addEventListener('click', e => { const b = e.target.closest('button'); if (b && G.isHost && isTube()) R.setSettings(G.code, { dur: +b.dataset.d }).catch(() => {}); });
+$('#tbFast').onclick = () => { if (G.isHost && isTube()) R.setSettings(G.code, { fast: !S().fast }).catch(() => {}); };
+$('#tbQuit').onclick = () => { if (G.isHost && st().phase === 'play' && confirm('Arrêter la partie et revenir au salon ?')) { stopAll(); R.setState(G.code, { phase: 'lobby' }); } };
+$('#tbFull').onclick = () => {
+  const d = document, el = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else { const f = el.requestFullscreen || el.webkitRequestFullscreen; if (f) Promise.resolve(f.call(el)).catch(() => {}); }
+};
+{ const v = LS.get('vol'); au.volume = v == null ? 1 : Math.max(0, Math.min(1, +v)); $('#tbVol').value = au.volume; }
+$('#tbVol').addEventListener('input', e => { au.volume = +e.target.value; LS.set('vol', au.volume); });
+function renderTubeResult(g) {
+  const board = btBoard().filter(x => x.pts || x.p.online), top = board[0], n = g.rounds.length;
+  $('#resTitle').innerHTML = top && top.pts ? `🏆 ${esc(top.p.name)} est le plus en phase avec le groupe !` : 'Fin de la partie';
+  $('#resSub').innerHTML = `${esc(g.title)} · ${n} manche${n > 1 ? 's' : ''} · ${board.length} joueur${board.length > 1 ? 's' : ''}`;
+  const hits = g.rounds.map(r => ({ r, t: r.ans >= 0 ? r.list[r.ans] : null })).filter(x => x.t);
+  $('#resCards').innerHTML = podiumHTML(board, n) + (hits.length ? `<div class="thits" style="grid-column:1/-1"><h3>💎 Les tubes du groupe</h3><div>${hits.map(x => `<div class="th"><img src="${esc(x.t.img)}" alt="" loading="lazy"><span class="ty">${esc(x.r.label)}</span><b>${esc(x.t.name)}</b><span class="mute small">${esc(x.t.artist)}</span></div>`).join('')}</div></div>` : '');
+  // Duos qui gardent le plus souvent les mêmes sons
+  const ps = playersAll().filter(p => g.rounds.some((r, i) => answersOf(i)[p.id])), pairs = [];
+  for (let x = 0; x < ps.length; x++) for (let y = x + 1; y < ps.length; y++) {
+    let both = 0, same = 0;
+    g.rounds.forEach((r, i) => { const a = answersOf(i)[ps[x].id], b = answersOf(i)[ps[y].id]; if (a && b) { both++; if (a.c === b.c) same++; } });
+    if (both) pairs.push({ a: ps[x], b: ps[y], pct: Math.round(same / both * 100) });
+  }
+  pairs.sort((p, q) => q.pct - p.pct);
+  $('#resPlayers').innerHTML = `<div class="panel"><h3>Classement</h3><div class="board">${board.map((x, k) => `<div><b>${k + 1}</b><span>${esc(x.p.name)}</span><span class="mute small">${x.good}/${n} avec la majorité</span><span class="pts">${x.pts} pts</span></div>`).join('')}</div></div>` + compatHTML(pairs);
+  $('#resHistTitle').textContent = 'Les choix de chacun';
+  $('#resHist').innerHTML = `<table class="hist"><tr><th>Année</th><th>Le tube du groupe</th>${ps.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr>` + g.rounds.map((r, i) => `<tr><td>${esc(r.label)}</td><td>${r.ans >= 0 ? `<b>${esc(r.list[r.ans].name)}</b><br><span class="mute">${esc(r.list[r.ans].artist)}</span>` : '<span class="mute">—</span>'}</td>${ps.map(p => { const c = answersOf(i)[p.id]?.c; return c >= 0 ? `<td class="${(r.top || []).includes(c) ? 'w' : ''}">${esc(r.list[c].name)}</td>` : '<td class="mute">—</td>'; }).join('')}</tr>`).join('') + '</table>';
+}
 function myAnswer(k) {
   const s = st(), r = game()?.rounds[s.round];
   const prev = answersOf(s.round)[R.me()];
   if (s.phase !== 'play' || s.step !== 'listen' || !r || k >= r.opts.length || (prev && (isHeardle() || prev.c === k))) return;
+  if (isTube() && k > (s.stage || 0)) return; // pas avant de l'avoir entendu
   if (isWho() && (LS.get('mypicks_' + R.me()) || []).includes(r.a.preview)) return;
   (isHeardle() ? R.answerAt(G.code, s.round, k, s.stage || 0) : R.answer(G.code, s.round, k)).catch(e => toast('Réponse non enregistrée : ' + e.message));
 }
 function mySkip() { const s = st(); if (isHeardle() && s.step === 'listen' && !answersOf(s.round)[R.me()]) R.skip(G.code, s.round, s.stage || 0).catch(() => {}); }
 $('#bt').addEventListener('click', e => {
-  const b = e.target.closest('.opt'); if (b) { myAnswer(+b.dataset.k); return; }
+  const b = e.target.closest('.opt,.tkeep'); if (b) { myAnswer(+b.dataset.k); return; }
+  const tc = e.target.closest('.tcov');
+  if (tc && isTube()) { // réécouter un son de la manche, pour soi
+    const s = st(), r = game().rounds[s.round], k = +tc.dataset.k;
+    if (s.step === 'shown' || (s.stage || 0) >= r.list.length) playPreview(r.list[k].preview, 0, S().dur);
+    return;
+  }
   if (e.target.closest('#hSkip')) mySkip();
   if (e.target.closest('#btSkip')) { const s = st(); if (s.step === 'listen' && skipsOf(s.round)[R.me()] == null) R.skip(G.code, s.round, s.stage || 0).catch(e => toast('Impossible : ' + e.message)); }
   if (e.target.closest('#hReplay')) { const s = st(); playClip(game().rounds[s.round].a.preview, s.step === 'shown' ? 30 : HSTEPS[s.stage || 0]); }
@@ -1418,6 +1761,7 @@ function renderResult() {
   const g = game();
   const { voters, pairs } = voterStats();
   if (g.mode === 'tourney') return renderTourneyResult(g, voters, pairs);
+  if (g.mode === 'tube') return renderTubeResult(g);
   if (['blindtest', 'heardle', 'whosong', 'year'].includes(g.mode)) return renderBTResult(g);
   if (g.mode === 'tier') return renderTierResult(g);
   if (g.kind === 'pop') return renderPopResult(g);
@@ -1526,7 +1870,7 @@ function confetti() {
 
 // Easter egg : le petit léopard caché en bas de l'écran annonce les nouveautés (une différente à chaque clic)
 const NEWS = [
-  ["Au blind test, ceux qui ont déjà répondu peuvent appuyer sur « Passer », et le morceau suivant démarre tout seul au bout de 10 secondes.", 'In the blind test, players who have already answered can hit “Skip”, and the next song starts on its own after 10 seconds.'],
+  ["Au blind test, ceux qui ont déjà répondu peuvent appuyer sur « Passer », et le morceau suivant démarre tout seul au bout de 6 secondes.", 'In the blind test, players who have already answered can hit “Skip”, and the next song starts on its own after 6 seconds.'],
   ["Tu peux maintenant changer ta réponse ou ton vote, et quand tout le monde a choisi, il te reste encore 5 secondes de dernière chance.", 'You can now change your answer or your vote, and once everyone has picked, you still get 5 seconds of last chance.'],
   ["Trois nouveaux jeux sont arrivés : « Le plus écouté ? », « Devine l'année » et une Tier list pour classer les sons entre amis.", 'Three new games are here: “Most streamed?”, “Guess the year” and a Tier list to rank songs with your friends.'],
   ["Artiste vs Artiste se joue maintenant en équipes, avec jusqu'à 4 artistes de chaque côté et uniquement leurs plus gros tubes.", 'Artist vs Artist is now played in teams, with up to 4 artists on each side and only their biggest hits.'],

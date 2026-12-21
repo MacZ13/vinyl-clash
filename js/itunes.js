@@ -1,7 +1,26 @@
 // Trouve un extrait audio public de 30 s pour un morceau Spotify (pour les invités, sans compte).
 // Sources : iTunes, puis Deezer en secours (très bon catalogue rap / musique française).
 
-export function jsonp(url) {
+// Deezer refuse plus de 50 requêtes toutes les 5 s : on étale les appels et on réessaie en cas de refus
+const dzTimes = [];
+async function dzSlot() {
+  for (;;) {
+    const now = Date.now();
+    while (dzTimes.length && now - dzTimes[0] > 5000) dzTimes.shift();
+    if (dzTimes.length < 40) { dzTimes.push(now); return; }
+    await new Promise(r => setTimeout(r, 5000 - (now - dzTimes[0]) + 20));
+  }
+}
+export async function jsonp(url) {
+  if (!/api\.deezer\.com/.test(url)) return rawJsonp(url);
+  for (let k = 0; ; k++) {
+    await dzSlot();
+    const d = await rawJsonp(url);
+    if (d?.error?.code === 4 && k < 3) { await new Promise(r => setTimeout(r, 1500 * (k + 1))); continue; } // quota dépassé
+    return d;
+  }
+}
+function rawJsonp(url) {
   return new Promise((res, rej) => {
     const cb = 'cb_' + Math.random().toString(36).slice(2);
     const s = document.createElement('script');
