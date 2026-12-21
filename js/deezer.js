@@ -49,6 +49,7 @@ export async function artistPool(id) {
 }
 
 // Playlists publiques par mot-clé (ex. « rap français 2012 »)
+export const searchTracks = async q => ((await api('/search/track', { q, limit: 10 })).data || []).filter(t => t.readable !== false).map(t => track(t));
 export const searchPlaylists = async q => ((await api('/search/playlist', { q, limit: 6 })).data || []).map(p => ({ id: String(p.id), name: p.title, n: p.nb_tracks || 0 }));
 
 export async function playlistTracks(id) {

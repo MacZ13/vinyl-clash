@@ -1,6 +1,6 @@
 // Vinyl Clash — écrans, salon, modes de jeu, partie et résultats.
 import * as SP from './spotify.js?v=19';
-import * as DZ from './deezer.js?v=24';
+import * as DZ from './deezer.js?v=25';
 import * as R from './room.js?v=24';
 import { findPreview, CATEGORIES, categoryPool, jsonp } from './itunes.js?v=24';
 
@@ -347,12 +347,12 @@ const MODE_INFO = {
   whosong: ['🤫', 'Qui a choisi ce son ?', 'Chacun glisse ses sons en secret, les autres devinent qui a mis quoi. Bluff autorisé.'],
   year: ['📅', "Devine l'année", 'Un son, quatre années. Plus tu tombes près, plus tu marques.'],
   tier: ['🏅', 'Tier list', 'Chacun classe les sons de S à D, puis on découvre la tier list du groupe.'],
-  tube: ['💎', 'Un seul tube', "Une année, 6 tubes. Tu n'en gardes qu'un, puis tu découvres ce qu'ont gardé les autres."]
+  tube: ['💎', 'Un seul tube', "Une année, 6 sons. Les % viennent des vraies écoutes : trouve celui qui a le plus cartonné."]
 };
 function heroStats(m) {
   const rv = $('#rounds').value, n = rv === 'all' ? 0 : +rv, dur = +$('#dur').value, ppl = playersOn().length;
   let k, lab, sec;
-  if (m === 'tube') { k = H.years.size || Math.min(8, n || 8); lab = H.years.size ? 'Années' : 'Années (hasard)'; sec = TUBE_N * TUBE_DUR + 25; }
+  if (m === 'tube') { k = H.years.size ? Math.min(15, H.years.size) : Math.min(15, n || 10); lab = H.years.size ? 'Années' : 'Années (hasard)'; sec = TUBE_N * TUBE_DUR + 25; }
   else if (m === 'tourney') { const sz = +$('#tsize').value; k = sz; lab = 'Titres'; sec = 2 * dur + 15; return [[lab, k], ['Matchs', sz - 1], ['Joueurs', ppl], ['Durée', '~' + Math.max(1, Math.round((sz - 1) * sec / 60)) + ' min']]; }
   else if (m === 'whosong') { k = +$('#wsN').value; return [['Sons / joueur', k], ['Joueurs', ppl], ['Durée', '~' + Math.max(1, Math.round(k * Math.max(1, ppl) * (dur + 15) / 60)) + ' min']]; }
   else { k = n || 'Max'; lab = 'Manches'; sec = m === 'heardle' ? 30 : m === 'albums' ? 2 * dur + 15 : dur + 12; }
@@ -370,7 +370,7 @@ function renderHero() {
     const slots = ys.length ? ys.map(y => `<button type="button" class="hbac on" data-y="${y}" title="Retirer ${y}"><b>${String(y).slice(2)}</b><span>${y}</span></button>`).join('')
       : [...Array(6)].map(() => '<div class="hbac"><b>?</b><span>au hasard</span></div>').join('');
     tube = `<div class="mh-sec"><span>Ton bac à vinyles</span><span class="mute">${ys.length ? ys.length + ' année' + (ys.length > 1 ? 's' : '') + ' en jeu' : 'années tirées au hasard'}</span></div><div class="hbacs">${slots}</div>
-      <div class="mh-sec"><span>Explorer</span></div><div class="mh-ex"><button type="button" data-x="pick">Choisir les années</button><button type="button" data-x="2000">Années 2000</button><button type="button" data-x="2010">Années 2010</button><button type="button" data-x="2020">Années 2020</button><button type="button" data-x="rand">Au hasard</button></div>`;
+      <p class="mh-src">📊 Les % = la vraie part d'écoutes Deezer de chaque son, pas les votes des joueurs. ${H.cats.size || H.tsrc !== 'cat' ? '' : 'Sans catégorie : les hits Billboard de l\'année.'}</p><div class="mh-sec"><span>Explorer</span></div><div class="mh-ex"><button type="button" data-x="pick">Choisir les années</button><button type="button" data-x="2000">Années 2000</button><button type="button" data-x="2010">Années 2010</button><button type="button" data-x="2020">Années 2020</button><button type="button" data-x="rand">Au hasard</button></div>`;
   }
   $('#mHero').dataset.mode = m;
   $('#mHero').innerHTML = `<div class="mh-top"><div class="mh-l">
@@ -430,6 +430,7 @@ function canLaunch() {
   if (H.mode === 'albums') return !!H.artist && H.albums.length >= 2 && (H.pmode === 'random' || (H.pmode === 'one' && H.A) || (H.A && H.B));
   if (H.mode === 'artists') return H.teamA.length > 0 && H.teamB.length > 0;
   if (H.mode === 'whosong') return true;
+  if (H.mode === 'tube' && H.tsrc === 'cat') return true; // sans catégorie : hits Billboard
   const quiz = QUIZ.includes(H.mode);
   if (quiz && H.tsrc === 'cat') return H.cats.size > 0;
   if (H.mode === 'tourney' || quiz) return H.tsrc === 'album' ? !!H.tAlbum : H.tsrc === 'artist' ? !!H.artist : H.tsrc === 'mix' ? quiz : !!H.tPlaylist;
@@ -453,7 +454,7 @@ function renderSetup() {
   vis('pAlbums', !!H.artist && (m === 'albums' || (t && H.tsrc === 'album')));
   $('#pAlbumsTitle').textContent = t ? '4. Choisis l\'album' : '3. Les albums';
   vis('pmode', m === 'albums'); vis('slots', m === 'albums');
-  vis('roundsWrap', m !== 'tourney' && !who && !(m === 'tube' && H.years.size)); vis('revealWrap', !t && !who); vis('orderWrap', m === 'albums');
+  vis('roundsWrap', m !== 'tourney' && !who && !(m === 'tube' && H.years.size)); vis('revealWrap', !t && !who && m !== 'tube'); vis('orderWrap', m === 'albums');
   vis('timerWrap', ['albums', 'artists', 'tourney', 'popular'].includes(m)); vis('blindWrap', ['albums', 'artists', 'tourney'].includes(m));
   for (const e of $$('.btOpt')) e.classList.toggle('hide', !bt);
   for (const e of $$('.wsOpt')) e.classList.toggle('hide', !who);
@@ -691,6 +692,7 @@ async function buildGame() {
     const nm = l => l.map(x => x.name).join(' + ');
     return { mode: 'versus', kind: 'artists', title: nm(H.teamA) + ' vs ' + nm(H.teamB), sideA: { name: nm(H.teamA), img: img(H.teamA[0].images, true) }, sideB: { name: nm(H.teamB), img: img(H.teamB[0].images, true) }, rounds: a.map((t, i) => ({ a: t, b: b[i] })), settings };
   }
+  if (H.mode === 'tube' && H.tsrc === 'cat' && !H.cats.size) return buildTube(null, '', settings); // sans catégorie : hits Billboard
   // Tournoi et blind test : même choix de source
   let pool, title;
   if (H.tsrc === 'cat') {
@@ -710,8 +712,8 @@ async function buildGame() {
   if (H.mode === 'blindtest' || H.mode === 'heardle') return buildBlindTest(pool, title, settings);
   if (H.mode === 'year') return buildYear(pool, title, settings);
   if (H.mode === 'tier') return buildTier(pool, title, settings);
-  if (H.mode === 'popular') return buildPopular(pool, title, settings);
   if (H.mode === 'tube') return buildTube(pool, title, settings);
+  if (H.mode === 'popular') return buildPopular(pool, title, settings);
   let size = +$('#tsize').value;
   while (size > pool.length) size /= 2;
   if (size < 2) throw new Error('Pas assez de morceaux pour un tournoi.');
@@ -767,7 +769,25 @@ async function buildYear(pool, title, settings) {
   return { mode: 'year', title, rounds, settings: { ...settings, revealEach: true, chrono: 0, blind: true, speed: $('#btSpeed').value === '1' } };
 }
 
-/* ---------- Un seul tube : une année, plusieurs tubes, chacun n'en garde qu'un ---------- */
+/* ---------- Un seul tube : une année, 6 sons, un seul vrai n°1 ---------- */
+// Les vrais classements : Billboard Year-End Hot 100 (top 60 de chaque année, data/hits.json)
+const HY0 = 1980, HY1 = 2025;
+let HITS = null;
+const hitsData = async () => HITS ||= await fetch('data/hits.json?v=1').then(r => { if (!r.ok) throw new Error('Classements introuvables.'); return r.json(); });
+const mainArtist = a => String(a).replace(/\s*\(.*?\)/g, '').split(/\s+(?:featuring|feat\.?|ft\.?|with|and|&|x|vs\.?)\s+|,\s*/i)[0].trim();
+const cleanTitle = t => String(t).replace(/\s*[([].*?[)\]]/g, '').trim();
+// Retrouve le son sur Deezer (avec un extrait) à partir du titre et de l'artiste du classement
+async function findHit([title, artist, rank], y) {
+  const tt = normTxt(cleanTitle(title)), aw = normTxt(artist).split(' ').filter(w => w.length > 2);
+  const ok = t => { const n = normTxt(cleanTitle(t.name)), an = normTxt(t.artists?.[0]?.name);
+    return t._preview && (n === tt || n.startsWith(tt + ' ') || tt.startsWith(n + ' ')) && an.split(' ').some(w => aw.includes(w) || normTxt(artist).includes(an)); };
+  for (const q of [`artist:"${mainArtist(artist)}" track:"${cleanTitle(title)}"`, `${cleanTitle(title)} ${mainArtist(artist)}`]) {
+    const r = (await DZ.searchTracks(q).catch(() => [])).filter(ok);
+    const t = r.find(x => !/live|karaoke|remaster|cover|tribute/i.test(x.album?.name || '')) || r[0];
+    if (t) { t._year = y; t._chart = rank; H.previews[t.id] = t._preview; return t; }
+  }
+  return null;
+}
 // Garde de la variété : au plus 2 sons du même artiste par manche quand c'est possible
 function varied(list, n) {
   const out = [], per = {};
@@ -781,7 +801,7 @@ async function releasesOf(name) {
   if (!H.rel[name]) H.rel[name] = (async () => { const a = (await DZ.searchArtists(name))[0]; return a ? DZ.artistAlbums(a.id, true) : []; })().catch(() => []);
   return H.rel[name];
 }
-// Les tubes d'une année : le titre le plus écouté de chaque sortie de cette année, chez les artistes de la catégorie
+// Les sons d'une année : le titre le plus écouté de chaque sortie de cette année, chez les artistes de la catégorie
 async function hitsOfYear(y, names, have, need) {
   const seen = new Set(have.map(t => normTxt(t.name))), out = [], albs = [], per = {};
   await each(names, async n => { for (const al of await releasesOf(n)) if (+String(al.release_date).slice(0, 4) === y) albs.push({ n, al }); });
@@ -808,12 +828,27 @@ async function moreForYear(y, term, have, need) {
   }
   return out;
 }
-async function buildTube(pool, title, settings) {
-  const years = [...H.years].sort((a, b) => a - b);
-  const want = years.length ? Math.min(15, years.length) : $('#rounds').value === 'all' ? 8 : Math.min(8, +$('#rounds').value);
+// Sans catégorie : 6 sons de l'année pris dans le Billboard Year-End Hot 100 (top 60)
+async function billboardGroups(want, chosen) {
+  const data = await hitsData();
+  const all = Object.keys(data).map(Number);
+  const years = (chosen.length ? chosen.filter(y => data[y]) : shuffle(all)).slice(0, want + (chosen.length ? 0 : 3));
+  const groups = [];
+  for (const y of years) {
+    if (groups.length >= want) break;
+    $('#launchMsg').textContent = `Je cherche les hits de ${y}… (${groups.length}/${want})`;
+    const seen = new Set(), out = [];
+    const cand = shuffle(data[y].slice(0, 60)).filter(e => { const k = normTxt(mainArtist(e[1])); if (seen.has(k)) return false; seen.add(k); return true; });
+    while (out.length < TUBE_N && cand.length) out.push(...(await Promise.all(cand.splice(0, TUBE_N - out.length).map(e => findHit(e, y)))).filter(Boolean));
+    if (out.length >= 4) groups.push({ from: y, to: y, list: out.slice(0, TUBE_N) });
+  }
+  return groups;
+}
+// Sons venus d'une playlist/catégorie : on regroupe par année de sortie
+async function poolGroups(pool, want, years) {
   const cats = CATEGORIES.filter(c => H.tsrc === 'cat' && H.cats.has(c.id));
   const names = H.tsrc === 'artist' && H.artist ? [H.artist.name] : [...new Set(cats.flatMap(c => c.artists || []))];
-  const skipDate = years.length && names.length; // les tubes de chaque année viendront des sorties des artistes
+  const skipDate = years.length && names.length;
   const cand = skipDate ? [] : shuffle(pool.filter(t => !BADREL.test(t.album?.name || ''))).slice(0, 120), got = [];
   let done = 0;
   await each(cand, async t => { if (await yearOf(t)) got.push(t); done++; $('#launchMsg').textContent = `Je range les sons par année… ${done}/${cand.length}`; });
@@ -821,21 +856,16 @@ async function buildTube(pool, title, settings) {
   const byY = {}; for (const t of ok) (byY[t._year] ||= []).push(t);
   let groups = [];
   if (years.length) {
-    // Les années choisies par l'hôte ; s'il manque des sons, on va en chercher dans des playlists de cette année
     const term = H.tsrc === 'cat' ? cats.map(c => c.label.replace(/^\S+\s/, '')).join(' ') : H.tsrc === 'artist' ? H.artist?.name || '' : 'hits';
     for (const y of years.slice(0, want)) {
       let list = shuffle(byY[y] || []);
-      $('#launchMsg').textContent = `Je cherche les tubes de ${y}…`;
+      $('#launchMsg').textContent = `Je cherche les sons de ${y}…`;
       if (list.length < TUBE_N && names.length) list = list.concat(await hitsOfYear(y, names, list, TUBE_N - list.length));
       if (list.length < TUBE_N) list = list.concat(await moreForYear(y, term, list, TUBE_N - list.length));
       if (list.length >= 4) groups.push({ from: y, to: y, list: varied(list, TUBE_N) });
     }
-    if (!groups.length) throw new Error('Aucun son trouvé pour ces années : essaie d\'autres années ou une autre catégorie.');
-    const miss = years.slice(0, want).filter(y => !groups.some(g => g.to === y));
-    if (miss.length) toast(`Pas assez de sons pour ${miss.join(', ')} : ${miss.length > 1 ? 'ces années sont passées' : 'cette année est passée'}.`);
   } else {
     if (ok.length < TUBE_N * 2) throw new Error('Pas assez de sons datés : ajoute des catégories ou prends une plus grosse playlist.');
-    // Une manche par année ; les années trop maigres sont regroupées avec leurs voisines (3 ans max)
     let cur = [], to = null;
     for (const y of Object.keys(byY).map(Number).sort((a, b) => b - a)) {
       if (cur.length && to - y > 2) cur = []; // jamais plus de 3 ans dans une même manche
@@ -843,17 +873,37 @@ async function buildTube(pool, title, settings) {
       cur.push(...shuffle(byY[y]));
       if (cur.length >= TUBE_N) { groups.push({ from: y, to, list: varied(cur, TUBE_N) }); cur = []; }
     }
-    if (!groups.length) throw new Error('Pas assez de sons datés pour une manche.');
     groups = shuffle(groups).slice(0, want);
   }
-  const chosen = groups.sort((a, b) => a.to - b.to); // de la plus ancienne à la plus récente
-  if (H.device) await mapToSpotify(chosen.flatMap(g => g.list));
+  return groups;
+}
+// Vraie popularité Deezer d'un son (score calculé sur les écoutes) ; on la va chercher si elle manque
+async function popOf(t) {
+  if (t._rank) return t._rank;
+  const r = (await DZ.searchTracks(`${cleanTitle(t.name)} ${t.artists?.[0]?.name || ''}`).catch(() => [])).find(x => normTxt(cleanTitle(x.name)) === normTxt(cleanTitle(t.name)));
+  return (t._rank = r?._rank || 0);
+}
+async function buildTube(pool, title, settings) {
+  const years = [...H.years].sort((a, b) => a - b);
+  const want = years.length ? Math.min(15, years.length) : $('#rounds').value === 'all' ? 10 : Math.min(15, +$('#rounds').value);
+  const bb = !pool;
+  const groups = bb ? await billboardGroups(want, years) : await poolGroups(pool, want, years);
+  if (!groups.length) throw new Error(years.length ? 'Aucun son trouvé pour ces années : essaie d\'autres années ou une autre catégorie.' : 'Pas assez de sons datés pour une manche.');
+  const miss = years.slice(0, want).filter(y => !groups.some(g => g.to === y));
+  if (miss.length) toast(`Pas assez de sons pour ${miss.join(', ')} : ${miss.length > 1 ? 'ces années sont passées' : 'cette année est passée'}.`);
+  groups.sort((a, b) => a.to - b.to); // de la plus ancienne à la plus récente
+  $('#launchMsg').textContent = 'Je récupère les vraies stats d\'écoute…';
+  await each(groups.flatMap(g => g.list), popOf);
+  if (H.device) await mapToSpotify(groups.flatMap(g => g.list));
   H.bt = [];
-  const rounds = chosen.map(g => {
-    const list = shuffle([...g.list]).map(t => { const p = pack(t, H.previews[t.id]); p.sub = (p.sub ? p.sub + ' · ' : '') + t._year; return p; });
-    return { kind: 'tube', label: g.from === g.to ? String(g.to) : `${g.from} – ${g.to}`, opts: list.map(x => x.name), list };
+  const rounds = groups.map(g => {
+    const raw = shuffle([...g.list]), tot = raw.reduce((x, t) => x + (t._rank || 0), 0) || 1;
+    const list = raw.map(t => { const p = pack(t, H.previews[t.id]); p.sub = (p.sub ? p.sub + ' · ' : '') + t._year; p.pc = Math.round((t._rank || 0) / tot * 1000) / 10; return p; });
+    const hit = list.reduce((m, x, k) => x.pc > list[m].pc ? k : m, 0);
+    return { kind: 'tube', label: g.from === g.to ? String(g.to) : `${g.from} – ${g.to}`, opts: list.map(x => x.name), list, hit };
   });
-  return { mode: 'tube', title, rounds, settings: { ...settings, dur: TUBE_DUR, fast: false, revealEach: true, chrono: 0, blind: false } };
+  const span = `${groups[0].from}${groups.length > 1 || groups[0].from !== groups[0].to ? ' – ' + groups.at(-1).to : ''}`;
+  return { mode: 'tube', title: bb ? 'Hits Billboard ' + span : title, rounds, settings: { ...settings, dur: TUBE_DUR, fast: false, revealEach: true, chrono: 0, blind: false } };
 }
 
 /* ---------- Tier list ---------- */
@@ -1085,7 +1135,7 @@ async function reveal() {
   if (isTube()) { // le choix du groupe : le ou les sons les plus gardés
     const a = Object.values(answersOf(i)), cnt = game().rounds[i].list.map((_, k) => a.filter(x => x.c === k).length), mx = Math.max(0, ...cnt);
     const top = mx ? cnt.map((c, k) => c === mx ? k : -1).filter(k => k >= 0) : [];
-    H.tubeAns = top.length ? top[0] : -1;
+    H.tubeAns = game().rounds[i].hit ?? -1;
     await R.setRoundInfo(G.code, i, { ans: H.tubeAns, top, st: R.now() });
   } else if (isBT()) {
     const keys = H.bt.length ? H.bt : (LS.get('bt_' + game().id) || []);
@@ -1102,7 +1152,7 @@ async function reveal() {
   }
   const lastR = i >= game().rounds.length - 1, auto = isBT() && !lastR, AN = isTube() && S().fast ? 4 : AUTO_NEXT;
   await R.setState(G.code, { step: 'shown', chronoEnd: null, last: null, nextAt: auto ? R.now() + AN * 1000 : null });
-  if (isTube() && H.tubeAns >= 0) { // on réécoute le tube du groupe
+  if (isTube() && H.tubeAns >= 0) { // on réécoute le vrai n°1
     const k = H.tubeAns, t = game().rounds[i].list[k];
     await R.setPlay(G.code, { round: i, side: 'T' + k, at: R.TS, dur: AN });
     if (H.device && t.uri) SP.play(H.device, t.uri, startPos(t)).catch(() => {}); else playPreview(t.preview, 0, AN);
@@ -1341,7 +1391,7 @@ function tick() {
     $('#introK').textContent = isTourney() ? stageInfo(i).name : `Manche ${i + 1} / ${g.rounds.length}`;
     const n = Math.max(1, Math.min(3, Math.ceil((s.chronoEnd - now) / INTRO_STEP)));
     if ($('#introN').textContent !== String(n)) { const e = $('#introN'); e.textContent = n; e.classList.remove('go'); void e.offsetWidth; e.classList.add('go'); }
-    $('#introS').textContent = isTourney() ? `Match ${stageInfo(i).idx} sur ${stageInfo(i).n}` : isPop() ? 'Lequel cartonne le plus ?' : isYear() ? 'Sorti en quelle année ?' : isTier() ? 'Prépare ton classement…' : isTube() ? `${game().rounds[i].label} : tu n'en gardes qu'un !` : isHeardle() ? '0,5 seconde pour trouver… concentre-toi !' : isWho() ? 'Qui a bien pu choisir ce son ?' : isBT() ? 'Tiens-toi prêt à répondre…' : 'Écoute bien les deux…';
+    $('#introS').textContent = isTourney() ? `Match ${stageInfo(i).idx} sur ${stageInfo(i).n}` : isPop() ? 'Lequel cartonne le plus ?' : isYear() ? 'Sorti en quelle année ?' : isTier() ? 'Prépare ton classement…' : isTube() ? `${game().rounds[i].label} : trouve le plus gros hit !` : isHeardle() ? '0,5 seconde pour trouver… concentre-toi !' : isWho() ? 'Qui a bien pu choisir ce son ?' : isBT() ? 'Tiens-toi prêt à répondre…' : 'Écoute bien les deux…';
     beepAt('i' + s.round + ':' + n, n, true);
   }
   if (c.textContent !== lastCT) { lastCT = c.textContent; if (c.classList.contains('low')) { c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); } }
@@ -1382,7 +1432,6 @@ document.addEventListener('keydown', e => {
 function btPoints(i, ans, id) {
   const r = game().rounds[i];
   if (!ans || r.ans == null || r.ans < 0) return 0;
-  if (isTube()) return (r.top || []).includes(ans.c) ? 100 : 0; // avec la majorité
   if (isYear() && ans.c !== r.ans) { const d = Math.abs(+r.opts[ans.c] - +r.opts[r.ans]); return d <= 3 ? 50 : d <= 5 ? 25 : 0; } // presque !
   if (ans.c !== r.ans) return 0;
   if (isHeardle()) {
@@ -1399,7 +1448,7 @@ function btBoard() {
   for (const p of playersAll()) tot[p.id] = { p, pts: 0, good: 0, last: 0, firsts: 0 };
   g.rounds.forEach((r, i) => {
     if (r.ans == null) return;
-    for (const [id, a] of Object.entries(answersOf(i))) { if (!tot[id]) continue; const pts = btPoints(i, a, id); tot[id].pts += pts; if (isTube() ? (r.top || []).includes(a.c) : a.c === r.ans) tot[id].good++; if (i === st().round) tot[id].last = pts; }
+    for (const [id, a] of Object.entries(answersOf(i))) { if (!tot[id]) continue; const pts = btPoints(i, a, id); tot[id].pts += pts; if (a.c === r.ans) tot[id].good++; if (i === st().round) tot[id].last = pts; }
     if (isHeardle()) { const f = Object.entries(answersOf(i)).filter(([, a]) => a.c === r.ans).sort((a, b) => (a[1].t || 0) - (b[1].t || 0))[0]; if (f && tot[f[0]]) tot[f[0]].firsts++; }
     if (isWho() && r.owner && tot[r.owner]) { // bluff : 50 pts par joueur trompé
       const fooled = Object.entries(answersOf(i)).filter(([id, a]) => id !== r.owner && a.c !== r.ans).length;
@@ -1499,7 +1548,7 @@ function renderTube(g, s, i, r) {
   $('#ptsA').textContent = ''; bump('#ptsB', me ? me.pts : 0);
   $('#roundLbl').textContent = `Manche ${i + 1} / ${g.rounds.length}`;
   $('#roundBar').style.width = (i / g.rounds.length * 100) + '%';
-  $('#stepLbl').textContent = s.step === 'intro' ? '⏳ Prêts ?' : shown ? '👀 Le choix du groupe' : !done ? `🎧 Son ${stg + 1} / ${n} : garde ton préféré` : s.last ? '✅ Tout le monde a choisi !' : '🤔 Alors, tu gardes lequel ?';
+  $('#stepLbl').textContent = s.step === 'intro' ? '⏳ Prêts ?' : shown ? '👀 Les vraies stats' : !done ? `🎧 Son ${stg + 1} / ${n} : lequel a le plus cartonné ?` : s.last ? '✅ Tout le monde a choisi !' : '🤔 Alors, le hit c\'est lequel ?';
   const key = 'tube:' + g.id + ':' + i;
   if ($('#bt').dataset.key !== key) {
     $('#bt').dataset.key = key;
@@ -1507,7 +1556,7 @@ function renderTube(g, s, i, r) {
     $('#bt').innerHTML = `<div class="tube"><div class="tbg"><img alt=""></div>
       <div class="thead"><span class="tk">${r.label.includes('–') ? 'Période' : 'Année'}</span><h2 class="tyear">${esc(r.label)}</h2><div class="tdots" id="tDots">${L.map(() => '<i></i>').join('')}</div></div>
       <div class="tbac" id="tBac" aria-label="Ton bac à vinyles"></div>
-      <div class="tgrid">${L.map((t, k) => `<div class="tcard" data-k="${k}"><button type="button" class="tcov" data-k="${k}" aria-label="Réécouter"><img alt="" loading="lazy"><span class="tnum">${String(k + 1).padStart(2, '0')}</span><span class="tpct"></span><span class="tbadge me">Ton choix</span><span class="tbadge top">N°1</span><span class="eq"><i></i><i></i><i></i></span></button><b class="tn"></b><span class="ta"></span><div class="tvote"><i></i><span></span></div><button type="button" class="tkeep" data-k="${k}"></button><div class="who"></div></div>`).join('')}</div>
+      <div class="tgrid">${L.map((t, k) => `<div class="tcard" data-k="${k}"><button type="button" class="tcov" data-k="${k}" aria-label="Réécouter"><img alt="" loading="lazy"><span class="tnum">${String(k + 1).padStart(2, '0')}</span><span class="tpct"></span><span class="tbadge me">Ton choix</span><span class="tbadge top">🏆 N°1</span><span class="eq"><i></i><i></i><i></i></span></button><b class="tn"></b><span class="ta"></span><div class="tvote"><i></i><span></span></div><button type="button" class="tkeep" data-k="${k}"></button><div class="who"></div></div>`).join('')}</div>
       <div class="tsum hide" id="tSum"></div><div class="board" id="btBoard"></div></div>`;
   }
   const tot = Object.keys(ans).length, cnt = L.map((_, k) => Object.values(ans).filter(a => a.c === k).length), top = r.top || [];
@@ -1515,16 +1564,16 @@ function renderTube(g, s, i, r) {
   $$('#bt .tcard').forEach(c => {
     const k = +c.dataset.k, t = L[k], heard = k <= stg, im = c.querySelector('.tcov img');
     c.classList.toggle('empty', !heard); c.classList.toggle('now', k === playing);
-    c.classList.toggle('mine', mine?.c === k); c.classList.toggle('top', shown && top.includes(k)); c.classList.toggle('res', shown);
+    c.classList.toggle('mine', mine?.c === k); c.classList.toggle('top', shown && k === r.ans); c.classList.toggle('res', shown);
     if (heard && t.img && im.getAttribute('src') !== t.img) im.src = t.img;
     c.querySelector('.tn').textContent = heard ? t.name : '';
     c.querySelector('.ta').textContent = heard ? t.artist : '';
     const kb = c.querySelector('.tkeep');
-    kb.disabled = !open || !heard; kb.textContent = mine?.c === k ? '✅ Gardé' : '💿 Je garde';
-    const pc = tot ? cnt[k] / tot * 100 : 0;
+    kb.disabled = !open || !heard; kb.textContent = mine?.c === k ? '✅ Mon choix' : '💿 C\'est le hit';
+    const pc = t.pc || 0; // vraie part d'écoutes parmi les 6 sons
     c.querySelector('.tpct').textContent = shown ? pctTxt(pc) : '';
     c.querySelector('.tvote i').style.setProperty('--p', (shown ? pc : 0) + '%');
-    c.querySelector('.tvote span').textContent = shown ? `${cnt[k]} vote${cnt[k] > 1 ? 's' : ''}` : '';
+    c.querySelector('.tvote span').textContent = shown ? (cnt[k] ? `${cnt[k]} joueur${cnt[k] > 1 ? 's' : ''}` : '') : '';
     c.querySelector('.who').innerHTML = shown ? playersAll().filter(q => ans[q.id]?.c === k).map(q => `<span>${esc(q.name)}</span>`).join('') : '';
   });
   // Fond flou aux couleurs du son en cours (ou du tube du groupe)
@@ -1534,16 +1583,16 @@ function renderTube(g, s, i, r) {
   if (shown) {
     if (!mine) sum.innerHTML = `<span class="tpill">● Pas de choix</span><span>Tu n'as rien gardé cette fois.</span>`;
     else {
-      const with_ = top.includes(mine.c), pc = pctTxt(tot ? cnt[mine.c] / tot * 100 : 0), best = L[r.ans];
-      sum.innerHTML = with_ ? `<span class="tpill ok">● Avec la majorité</span><span>Tu gardes <b>${esc(L[mine.c].name)}</b>, comme <b class="hl">${pc}</b> du groupe</span>`
-        : `<span class="tpill ko">● À contre-courant</span><span>Tu gardes <b>${esc(L[mine.c].name)}</b> (${pc}), le groupe a préféré <b>${esc(best?.name || '?')}</b></span>`;
+      const good = mine.c === r.ans, m = L[mine.c], best = L[r.ans];
+      sum.innerHTML = good ? `<span class="tpill ok">● Avec la majorité</span><span>Tu gardes <b>${esc(m.name)}</b> : <b class="hl">${pctTxt(m.pc || 0)}</b> des écoutes, le plus gros hit de ${esc(r.label)} !</span>`
+        : `<span class="tpill ko">● Dans les ${pctTxt(m.pc || 0)}</span><span>Tu gardes <b>${esc(m.name)}</b>, mais le hit c'était <b>${esc(best?.name || '?')}</b> avec <b class="hl">${pctTxt(best?.pc || 0)}</b> des écoutes.</span>`;
     }
   }
   $('#btBoard').innerHTML = board.map((x, n) => `<div><b>${n + 1}</b><span>${esc(x.p.name)}${x.p.id === R.me() ? ' (toi)' : ''}</span>${shown && x.last ? `<span class="gain">+${x.last}</span>` : ''}<span class="pts">${x.pts} pts</span></div>`).join('');
   $('#status').innerHTML = shown ? '' : playersOn().map(q => `<span class="${ans[q.id] ? 'done' : ''}">${esc(q.name)} ${ans[q.id] ? '✓ a choisi' : '…'}</span>`).join('');
   $('#nextBtn').textContent = s.step !== 'shown' ? 'Révéler 👀' : i === g.rounds.length - 1 ? 'Résultat 🏆' : 'Manche suivante →';
   $('#nextBtn').dataset.base = $('#nextBtn').textContent;
-  // Bac à vinyles : une pochette par manche (le tube du groupe une fois révélé)
+  // Bac à vinyles : une pochette par manche (le vrai n°1 une fois révélé)
   const short = l => l.replace(/\b\d{2}(\d{2})\b/g, "'$1").replace(/\s/g, '');
   $('#tBac').innerHTML = g.rounds.map((x, j) => { const w = x.ans >= 0 ? x.list[x.ans] : null;
     return `<button type="button" class="bac${j === i ? ' cur' : ''}${w ? ' done' : ''}" data-j="${j}" title="${esc(x.label)}">${w && w.img ? `<img src="${esc(w.img)}" alt="">` : ''}<span>${esc(short(x.label))}</span></button>`; }).join('');
@@ -1560,7 +1609,7 @@ function tubeRecap(j) {
   const r = game()?.rounds[j]; if (!r) return;
   if (r.ans == null) { toast(`${r.label} : pas encore révélée.`); return; }
   const a = answersOf(j), tot = Object.keys(a).length, mine = a[R.me()], pc = k => pctTxt(tot ? Object.values(a).filter(x => x.c === k).length / tot * 100 : 0);
-  const best = r.ans >= 0 ? `le groupe a gardé « ${r.list[r.ans].name} » (${pc(r.ans)})` : "personne n'a choisi";
+  const best = r.ans >= 0 ? `le hit était « ${r.list[r.ans].name} » (${pctTxt(r.list[r.ans].pc || 0)} des écoutes)` : '?';
   toast(`${r.label} : ${best}${mine ? ` · toi : « ${r.list[mine.c].name} »` : ''}.`);
 }
 $('#tbPrev').onclick = () => tubeRecap(st().round - 1);
@@ -1577,10 +1626,10 @@ $('#tbFull').onclick = () => {
 $('#tbVol').addEventListener('input', e => { au.volume = +e.target.value; LS.set('vol', au.volume); });
 function renderTubeResult(g) {
   const board = btBoard().filter(x => x.pts || x.p.online), top = board[0], n = g.rounds.length;
-  $('#resTitle').innerHTML = top && top.pts ? `🏆 ${esc(top.p.name)} est le plus en phase avec le groupe !` : 'Fin de la partie';
+  $('#resTitle').innerHTML = top && top.pts ? `🏆 ${esc(top.p.name)} a le meilleur flair pour les hits !` : 'Fin de la partie';
   $('#resSub').innerHTML = `${esc(g.title)} · ${n} manche${n > 1 ? 's' : ''} · ${board.length} joueur${board.length > 1 ? 's' : ''}`;
   const hits = g.rounds.map(r => ({ r, t: r.ans >= 0 ? r.list[r.ans] : null })).filter(x => x.t);
-  $('#resCards').innerHTML = podiumHTML(board, n) + (hits.length ? `<div class="thits" style="grid-column:1/-1"><h3>💎 Les tubes du groupe</h3><div>${hits.map(x => `<div class="th"><img src="${esc(x.t.img)}" alt="" loading="lazy"><span class="ty">${esc(x.r.label)}</span><b>${esc(x.t.name)}</b><span class="mute small">${esc(x.t.artist)}</span></div>`).join('')}</div></div>` : '');
+  $('#resCards').innerHTML = podiumHTML(board, n) + (hits.length ? `<div class="thits" style="grid-column:1/-1"><h3>🏆 Les vrais hits</h3><div>${hits.map(x => `<div class="th"><img src="${esc(x.t.img)}" alt="" loading="lazy"><span class="ty">${esc(x.r.label)}</span><b>${esc(x.t.name)}</b><span class="mute small">${esc(x.t.artist)}</span></div>`).join('')}</div></div>` : '');
   // Duos qui gardent le plus souvent les mêmes sons
   const ps = playersAll().filter(p => g.rounds.some((r, i) => answersOf(i)[p.id])), pairs = [];
   for (let x = 0; x < ps.length; x++) for (let y = x + 1; y < ps.length; y++) {
@@ -1589,9 +1638,9 @@ function renderTubeResult(g) {
     if (both) pairs.push({ a: ps[x], b: ps[y], pct: Math.round(same / both * 100) });
   }
   pairs.sort((p, q) => q.pct - p.pct);
-  $('#resPlayers').innerHTML = `<div class="panel"><h3>Classement</h3><div class="board">${board.map((x, k) => `<div><b>${k + 1}</b><span>${esc(x.p.name)}</span><span class="mute small">${x.good}/${n} avec la majorité</span><span class="pts">${x.pts} pts</span></div>`).join('')}</div></div>` + compatHTML(pairs);
+  $('#resPlayers').innerHTML = `<div class="panel"><h3>Classement</h3><div class="board">${board.map((x, k) => `<div><b>${k + 1}</b><span>${esc(x.p.name)}</span><span class="mute small">${x.good}/${n} hits trouvés</span><span class="pts">${x.pts} pts</span></div>`).join('')}</div></div>` + compatHTML(pairs);
   $('#resHistTitle').textContent = 'Les choix de chacun';
-  $('#resHist').innerHTML = `<table class="hist"><tr><th>Année</th><th>Le tube du groupe</th>${ps.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr>` + g.rounds.map((r, i) => `<tr><td>${esc(r.label)}</td><td>${r.ans >= 0 ? `<b>${esc(r.list[r.ans].name)}</b><br><span class="mute">${esc(r.list[r.ans].artist)}</span>` : '<span class="mute">—</span>'}</td>${ps.map(p => { const c = answersOf(i)[p.id]?.c; return c >= 0 ? `<td class="${(r.top || []).includes(c) ? 'w' : ''}">${esc(r.list[c].name)}</td>` : '<td class="mute">—</td>'; }).join('')}</tr>`).join('') + '</table>';
+  $('#resHist').innerHTML = `<table class="hist"><tr><th>Année</th><th>Le vrai hit</th>${ps.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr>` + g.rounds.map((r, i) => `<tr><td>${esc(r.label)}</td><td>${r.ans >= 0 ? `<b>${esc(r.list[r.ans].name)}</b><br><span class="mute">${esc(r.list[r.ans].artist)}</span>` : '<span class="mute">—</span>'}</td>${ps.map(p => { const c = answersOf(i)[p.id]?.c; return c >= 0 ? `<td class="${c === r.ans ? 'w' : ''}">${esc(r.list[c].name)}</td>` : '<td class="mute">—</td>'; }).join('')}</tr>`).join('') + '</table>';
 }
 function myAnswer(k) {
   const s = st(), r = game()?.rounds[s.round];
